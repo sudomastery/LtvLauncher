@@ -32,7 +32,19 @@ jobs:
       KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
     steps:
+      - name: Skip if this version was already published (for example by scripts/release.sh)
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Release $TAG already exists; nothing to do."
+          fi
+
       - name: Stop early if the signing secrets are missing
+        if: steps.existing.outputs.skip != 'true'
+        if: steps.existing.outputs.skip != 'true'
         run: |
           for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
             if [ -z "${!name}" ]; then
@@ -42,31 +54,37 @@ jobs:
           done
 
       - name: Check out the tag
+        if: steps.existing.outputs.skip != 'true'
         uses: actions/checkout@v4
         with:
           ref: ${{ env.TAG }}
           fetch-depth: 0
 
       - uses: actions/setup-java@v4
+        if: steps.existing.outputs.skip != 'true'
         with:
           distribution: zulu
           java-version: '21'
 
       - uses: subosito/flutter-action@v2
+        if: steps.existing.outputs.skip != 'true'
         with:
           flutter-version: '3.24.5'
           cache: true
 
       - name: Packages, generated test files
+        if: steps.existing.outputs.skip != 'true'
         run: |
           flutter pub get
           flutter pub run build_runner build --delete-conflicting-outputs
           flutter pub run drift_dev schema generate drift_schemas/ test/generated_migrations/
 
       - name: Run the tests
+        if: steps.existing.outputs.skip != 'true'
         run: flutter test
 
       - name: Put the signing key in place
+        if: steps.existing.outputs.skip != 'true'
         run: |
           python3 - <<'PY'
           import base64, os
@@ -77,6 +95,7 @@ jobs:
           echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/android/release.jks" >> "$GITHUB_ENV"
 
       - name: Build the APKs
+        if: steps.existing.outputs.skip != 'true'
         run: |
           VERSION="${TAG#v}"
           # Always going up, so an installed app accepts it as an update.
@@ -94,6 +113,7 @@ jobs:
           ls -la
 
       - name: Publish the release
+        if: steps.existing.outputs.skip != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
