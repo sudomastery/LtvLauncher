@@ -1,4 +1,12 @@
-name: Release APK
+name: Release
+
+# Push a tag such as v2026.11.18 and this builds, tests and signs the APKs, then publishes them as a
+# GitHub release. The launcher's Settings, Updates (and the update banner) read that release.
+#
+# It needs four repository secrets, from the SAME keystore the installed apps were signed with
+# (Android only installs an update that is signed with the same key):
+#   KEYSTORE_BASE64   the keystore file, base64 encoded
+#   KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
 
 on:
   push:
@@ -7,88 +15,88 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Tag name for the release (e.g. v1.0.0)'
+        description: 'Tag to publish (for example v2026.11.18). It must already exist.'
         required: true
-        default: 'v-dev'
 
 permissions:
   contents: write
 
 jobs:
-  build-and-release:
+  release:
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.inputs.tag_name || github.ref_name }}
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
     steps:
-      - name: Checkout Code
+      - name: Stop early if the signing secrets are missing
+        run: |
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The repository secret $name is not set. An APK signed with a different key cannot update an installed app, so nothing was built."
+              exit 1
+            fi
+          done
+
+      - name: Check out the tag
         uses: actions/checkout@v4
         with:
+          ref: ${{ env.TAG }}
           fetch-depth: 0
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
-          distribution: 'zulu'
+          distribution: zulu
           java-version: '21'
 
-      - name: Install SQLite
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y sqlite3 libsqlite3-dev
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.24.5'
+          cache: true
 
-      - name: Install Dependencies
-        run: flutter pub get
-
-      - name: Generate Mocks
-        run: flutter pub run build_runner build --delete-conflicting-outputs
-
-      - name: Generate Database Migrations Schema
-        run: flutter pub run drift_dev schema generate drift_schemas/ test/generated_migrations/
-
-      - name: Configure Keystore Signing
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        if: ${{ env.KEYSTORE_BASE64 != '' }}
+      - name: Packages, generated test files
         run: |
-          python3 -c "import os, base64; s = os.environ['KEYSTORE_BASE64']; s = ''.join(s.split()); m = len(s) % 4; s += '=' * (4 - m) if m else ''; open('android/my-release-key.jks', 'wb').write(base64.b64decode(s))"
+          flutter pub get
+          flutter pub run build_runner build --delete-conflicting-outputs
+          flutter pub run drift_dev schema generate drift_schemas/ test/generated_migrations/
 
-      - name: Build Release APKs
-        env:
-          KEYSTORE_FILE: "../my-release-key.jks"
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      - name: Run the tests
+        run: flutter test
+
+      - name: Put the signing key in place
         run: |
-          # Build universal APK first
-          flutter build apk --release --target-platform=android-arm,android-arm64
-          # Rename/save it temporarily
-          mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/app-release.apk.temp
-          # Build split APKs
-          flutter build apk --release --split-per-abi --target-platform=android-arm,android-arm64
-          # Rename to final LTvLauncher-* names
-          mv build/app/outputs/flutter-apk/app-release.apk.temp build/app/outputs/flutter-apk/LTvLauncher-universal-release.apk
-          mv build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk build/app/outputs/flutter-apk/LTvLauncher-armeabi-v7a-release.apk
-          mv build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/LTvLauncher-arm64-v8a-release.apk
+          python3 - <<'PY'
+          import base64, os
+          data = ''.join(os.environ['KEYSTORE_BASE64'].split())
+          data += '=' * (-len(data) % 4)
+          open('android/release.jks', 'wb').write(base64.b64decode(data))
+          PY
+          echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/android/release.jks" >> "$GITHUB_ENV"
 
-      - name: Generate Release Notes
-        env:
-          TAG_NAME: ${{ github.event.inputs.tag_name || github.ref_name }}
-        run: python3 .github/scripts/generate_release_notes.py
+      - name: Build the APKs
+        run: |
+          VERSION="${TAG#v}"
+          # Always going up, so an installed app accepts it as an update.
+          BUILD=$((10000 + $(git rev-list --count HEAD)))
+          echo "Building $VERSION ($BUILD)"
+          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 \
+            --build-name "$VERSION" --build-number "$BUILD"
+          flutter build apk --release --target-platform android-arm,android-arm64 \
+            --build-name "$VERSION" --build-number "$BUILD"
+          mkdir dist
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist/LTvLauncher-Enhanced-armeabi-v7a.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/LTvLauncher-Enhanced-arm64-v8a.apk
+          cp build/app/outputs/flutter-apk/app-release.apk dist/LTvLauncher-Enhanced-universal.apk
+          cd dist && for f in *.apk; do sha256sum "$f" > "$f.sha256"; done
+          ls -la
 
-      - name: Create GitHub Release and Upload APKs
+      - name: Publish the release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
-          body_path: release_notes.md
-          files: |
-            build/app/outputs/flutter-apk/LTvLauncher-universal-release.apk
-            build/app/outputs/flutter-apk/LTvLauncher-armeabi-v7a-release.apk
-            build/app/outputs/flutter-apk/LTvLauncher-arm64-v8a-release.apk
-          draft: false
-          prerelease: ${{ contains(github.event.inputs.tag_name || github.ref_name, '-') }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: ${{ env.TAG }}
+          files: dist/*
+          generate_release_notes: true
+          prerelease: ${{ contains(env.TAG, '-') }}
