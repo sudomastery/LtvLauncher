@@ -18,6 +18,7 @@
 
 
 import 'package:flauncher/actions.dart';
+import 'package:flauncher/flauncher_channel.dart';
 import 'package:flauncher/custom_traversal_policy.dart';
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/providers/launcher_state.dart';
@@ -62,6 +63,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     _settings = context.read<SettingsService>();
     _launcherState = context.read<LauncherState>();
     _settings.addListener(_syncMinimalist);
+    FLauncherChannel().setHomePressedHandler(_onHomePressed);
     // The controls only hide while nothing (a panel, a dialog) is open on top of the home screen.
     _launcherState.minimalistCanHide = () => mounted && (ModalRoute.of(context)?.isCurrent ?? true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -77,6 +79,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     FocusManager.instance.removeEarlyKeyEventHandler(_onEarlyKey);
     _settings.removeListener(_syncMinimalist);
+    FLauncherChannel().setHomePressedHandler(null);
     _launcherState.minimalistCanHide = () => true;
     super.dispose();
   }
@@ -92,13 +95,23 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Back from another app: start again from the bare wallpaper.
+    // Back from another app or an HDMI input: start again from the clean home screen. Panels and
+    // dialogs stay open: a folder picker in settings also leaves and returns, and still needs them.
     if (state == AppLifecycleState.resumed && mounted) {
+      _launcherState.showHome();
       if (context.read<SettingsService>().minimalistMode) {
         context.read<LauncherState>().setMinimalistActive(true);
       }
       context.read<UpdateService>().autoCheck();
     }
+  }
+
+  /// Home pressed while the launcher is already in front: close the full apps view and anything
+  /// open on top of the home screen, the way Home works everywhere else.
+  void _onHomePressed() {
+    if (!mounted) return;
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    _launcherState.showHome();
   }
 
   static final _wakeKeys = {

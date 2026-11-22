@@ -628,6 +628,52 @@ void main() {
     expect(find.byKey(Key("me.efesser.fav")), findsOneWidget);
   });
 
+  Future<void> openAllAppsFromShowcase(WidgetTester tester) async {
+    final appsService = mkAppService();
+    final favorites = fakeCategory(name: "Favorites", order: 0, type: CategoryType.row);
+    final applications = fakeCategory(name: "Applications", order: 1);
+    favorites.applications.add(fakeApp(packageName: "me.efesser.fav", name: "Fav", version: "1.0.0"));
+    applications.applications.add(fakeApp(packageName: "me.efesser.other", name: "Other", version: "1.0.0"));
+    when(appsService.launcherSections).thenReturn([favorites, applications]);
+
+    await _pumpWidgetWithProviders(tester, mkWallpaperService(), appsService, mkSettingsService(showcase: true));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(find.byType(AppsGrid), findsOneWidget);
+  }
+
+  testWidgets("Showcase: coming back from another app or HDMI shows the showcase, not all apps", (tester) async {
+    await openAllAppsFromShowcase(tester);
+
+    // Leave for another app (or an HDMI input), then come back with Home.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AppsGrid), findsNothing);
+    expect(find.byKey(Key("me.efesser.fav")), findsOneWidget);
+  });
+
+  testWidgets("Showcase: Home pressed while the launcher is in front closes all apps", (tester) async {
+    await openAllAppsFromShowcase(tester);
+
+    // What MainActivity.onNewIntent sends for a Home press.
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'me.efesser.flauncher/method',
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('homePressed')),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AppsGrid), findsNothing);
+    expect(find.byKey(Key("me.efesser.fav")), findsOneWidget);
+  });
+
   testWidgets("Showcase falls back to the full view when Favorites is empty", (tester) async {
     final appsService = mkAppService();
     final favorites = fakeCategory(name: "Favorites", order: 0, type: CategoryType.row);

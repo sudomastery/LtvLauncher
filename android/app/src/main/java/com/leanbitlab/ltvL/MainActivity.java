@@ -84,7 +84,21 @@ public class MainActivity extends FlutterActivity {
     private final String WEATHER_EVENT_CHANNEL = "me.efesser.flauncher/event_weather";
     private final String WATCH_NEXT_EVENT_CHANNEL = "me.efesser.flauncher/event_watch_next";
     private MethodChannel.Result pendingPermissionResult;
+    /** Kept so native code can call into Dart, e.g. to report a Home press. */
+    private MethodChannel methodChannel;
     private static final ExecutorService sIoExecutor = Executors.newFixedThreadPool(4);
+
+    /**
+     * The launcher is singleTask, so pressing Home while it is already in front arrives here
+     * instead of as a resume. Tell Dart so it can go back to the clean home screen.
+     */
+    @Override
+    protected void onNewIntent(@NonNull Intent intent) {
+        super.onNewIntent(intent);
+        if (Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_HOME) && methodChannel != null) {
+            methodChannel.invokeMethod("homePressed", null);
+        }
+    }
 
     @Override
     public void configureFlutterEngine(@NonNull FlutterEngine flutterEngine) {
@@ -92,7 +106,8 @@ public class MainActivity extends FlutterActivity {
 
         BinaryMessenger messenger = flutterEngine.getDartExecutor().getBinaryMessenger();
 
-        new MethodChannel(messenger, METHOD_CHANNEL).setMethodCallHandler((call, result) -> {
+        methodChannel = new MethodChannel(messenger, METHOD_CHANNEL);
+        methodChannel.setMethodCallHandler((call, result) -> {
             switch (call.method) {
                 case "getApplications" -> result.success(getApplications());
                 case "getApplicationBanner" -> result.success(getApplicationBanner(call.arguments()));

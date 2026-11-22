@@ -202,4 +202,31 @@ void main() {
       state.dispose();
     });
   });
+
+  group('LauncherState showHome', () {
+    test('closes the full apps view so Home lands on the showcase row', () {
+      final state = LauncherState();
+      state.setAllAppsOpen(true);
+      var notified = 0;
+      state.addListener(() => notified++);
+
+      state.showHome();
+
+      expect(state.allAppsOpen, isFalse);
+      expect(notified, 1);
+      state.dispose();
+    });
+
+    test('does nothing when the home screen is already showing', () {
+      final state = LauncherState();
+      var notified = 0;
+      state.addListener(() => notified++);
+
+      state.showHome();
+
+      expect(state.allAppsOpen, isFalse);
+      expect(notified, 0);
+      state.dispose();
+    });
+  });
 }

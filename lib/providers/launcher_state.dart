@@ -48,6 +48,11 @@ class LauncherState extends ChangeNotifier
     notifyListeners();
   }
 
+  /// Back to the clean home screen: the showcase row on the wallpaper, not the full apps view.
+  /// Called when the launcher comes back to the front (from an app or an HDMI input) and when
+  /// Home is pressed while it is already in front.
+  void showHome() => setAllAppsOpen(false);
+
   /// How long the controls stay on screen in minimalist mode after the last key press.
   final Duration minimalistHideAfter;
 
