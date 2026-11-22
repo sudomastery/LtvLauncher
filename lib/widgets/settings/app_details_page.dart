@@ -65,8 +65,10 @@ class AppDetailsPage extends StatelessWidget {
                 icon: Icons.open_in_new,
                 title: localizations.open,
                 onTap: () async {
+                  // Close the whole settings panel, not just this page, like every other launch
+                  // point: coming back to the launcher should show the home screen, not settings.
+                  Navigator.of(context, rootNavigator: true).pop();
                   await appsService.launchApp(application);
-                  Navigator.of(context).pop(); // Close settings after launch? Or stay? Dialog behavior was close.
                 },
               ),
               _buildListTile(

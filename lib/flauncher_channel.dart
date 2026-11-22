@@ -18,6 +18,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 class FLauncherChannel {
@@ -39,6 +40,9 @@ class FLauncherChannel {
       _homePressedHandler?.call();
     });
   }
+
+  @visibleForTesting
+  static bool get hasHomePressedHandler => _homePressedHandler != null;
 
   /// Removes [onHomePressed], unless another handler has replaced it since.
   void clearHomePressedHandler(void Function() onHomePressed) {

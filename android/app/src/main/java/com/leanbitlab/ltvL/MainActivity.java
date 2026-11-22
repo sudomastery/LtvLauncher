@@ -89,34 +89,20 @@ public class MainActivity extends FlutterActivity {
     private static final ExecutorService sIoExecutor = Executors.newFixedThreadPool(4);
 
     /**
-     * True while another app (or an HDMI input) covers the launcher. Android pauses an activity
-     * before every new intent, so "paused" can't tell an on-screen Home press from a return; only
-     * a covered launcher is stopped.
-     */
-    private boolean stoppedSinceResume = false;
-
-    @Override
-    protected void onStop() {
-        super.onStop();
-        stoppedSinceResume = true;
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        stoppedSinceResume = false;
-    }
-
-    /**
-     * The launcher is singleTask, so Home arrives here. Only a press while the launcher was on
-     * screen is reported to Dart (which then goes back to the clean home screen). A return from
-     * another app is handled by the lifecycle instead, and keeps open panels as they were.
+     * The launcher is singleTask, so Home arrives here. Only a press while the launcher was the
+     * screen in focus is reported to Dart (which then goes back to the clean home screen). A
+     * return from another app, or from a see-through screen such as Android TV Settings' side
+     * panel, is left to the lifecycle, which keeps open panels as they were.
+     *
+     * "Already on home" uses the same test as Android's own launcher (Launcher3): the window has
+     * focus and the activity was not just brought to the front.
      */
     @Override
     protected void onNewIntent(@NonNull Intent intent) {
         super.onNewIntent(intent);
         boolean home = Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_HOME);
-        if (home && !stoppedSinceResume && methodChannel != null) {
+        boolean broughtToFront = (intent.getFlags() & Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT) != 0;
+        if (home && hasWindowFocus() && !broughtToFront && methodChannel != null) {
             methodChannel.invokeMethod("homePressed", null);
         }
     }

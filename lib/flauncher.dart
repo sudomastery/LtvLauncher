@@ -54,6 +54,8 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
   // Kept from initState: looking things up through the context is not allowed in dispose().
   late final SettingsService _settings;
   late final LauncherState _launcherState;
+  // One tear-off for both register and clear: two tear-offs of a method are equal but not identical.
+  late final void Function() _homeHandler = _onHomePressed;
 
   @override
   void initState() {
@@ -63,7 +65,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     _settings = context.read<SettingsService>();
     _launcherState = context.read<LauncherState>();
     _settings.addListener(_syncMinimalist);
-    FLauncherChannel().setHomePressedHandler(_onHomePressed);
+    FLauncherChannel().setHomePressedHandler(_homeHandler);
     // The controls only hide while nothing (a panel, a dialog) is open on top of the home screen.
     _launcherState.minimalistCanHide = () => mounted && (ModalRoute.of(context)?.isCurrent ?? true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -79,7 +81,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     FocusManager.instance.removeEarlyKeyEventHandler(_onEarlyKey);
     _settings.removeListener(_syncMinimalist);
-    FLauncherChannel().clearHomePressedHandler(_onHomePressed);
+    FLauncherChannel().clearHomePressedHandler(_homeHandler);
     _launcherState.minimalistCanHide = () => true;
     super.dispose();
   }
@@ -106,25 +108,28 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed && mounted) {
       final fromBackground = _wasInBackground;
       _wasInBackground = false;
-      // Back from another app or an HDMI input: show the clean home screen again, but only when
-      // nothing is open on top. A panel (settings with its folder picker, an app's options over
-      // the full apps view) also leaves and returns, and still needs what is underneath it.
+      // Back from another app, an HDMI input, the screensaver or standby: show the clean home
+      // screen again, but only when nothing is open on top. A panel (settings with its folder
+      // picker, an app's options over the full apps view) also leaves and returns, and still
+      // needs what is underneath it.
       final nothingOnTop = ModalRoute.of(context)?.isCurrent ?? true;
-      if (fromBackground && nothingOnTop) _launcherState.showHome();
-      if (context.read<SettingsService>().minimalistMode) {
-        context.read<LauncherState>().setMinimalistActive(true);
+      if (fromBackground && nothingOnTop) {
+        _launcherState.showHome();
+        if (_settings.minimalistMode) _launcherState.setMinimalistActive(true);
       }
       context.read<UpdateService>().autoCheck();
     }
   }
 
-  /// Home pressed while the launcher is on screen: close panels and dialogs and the full apps
-  /// view, and in minimalist mode hide the controls again, the way Home works everywhere else.
+  /// Home pressed while the launcher is on screen: close panels and dialogs, the full apps view
+  /// and the clock view, and in minimalist mode hide the controls again, the way Home works
+  /// everywhere else.
   /// The first-run app picker, the update banner and a reorder in progress are left alone.
   void _onHomePressed() {
     if (!mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
     _launcherState.showHome();
+    if (!_launcherState.launcherVisible) _launcherState.toggleLauncherVisibility(); // leave the clock view
     if (_settings.minimalistMode) _launcherState.setMinimalistActive(true);
   }
 

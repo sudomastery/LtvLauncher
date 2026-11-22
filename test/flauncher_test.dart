@@ -628,7 +628,7 @@ void main() {
     expect(find.byKey(Key("me.efesser.fav")), findsOneWidget);
   });
 
-  Future<void> openAllAppsFromShowcase(WidgetTester tester) async {
+  Future<void> openAllAppsFromShowcase(WidgetTester tester, {bool minimalist = false}) async {
     final appsService = mkAppService();
     final favorites = fakeCategory(name: "Favorites", order: 0, type: CategoryType.row);
     final applications = fakeCategory(name: "Applications", order: 1);
@@ -636,10 +636,35 @@ void main() {
     applications.applications.add(fakeApp(packageName: "me.efesser.other", name: "Other", version: "1.0.0"));
     when(appsService.launcherSections).thenReturn([favorites, applications]);
 
-    await _pumpWidgetWithProviders(tester, mkWallpaperService(), appsService, mkSettingsService(showcase: true));
+    await _pumpWidgetWithProviders(
+        tester, mkWallpaperService(), appsService, mkSettingsService(showcase: true, minimalist: minimalist));
+    if (minimalist) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown); // first press only wakes the controls
+      await tester.pump();
+    }
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pumpAndSettle();
     expect(find.byType(AppsGrid), findsOneWidget);
+  }
+
+  Future<void> leaveAndComeBack(WidgetTester tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> pressHome(WidgetTester tester) async {
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'me.efesser.flauncher/method',
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('homePressed')),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
   }
 
   testWidgets("Showcase: coming back from another app or HDMI shows the showcase, not all apps", (tester) async {
@@ -702,6 +727,40 @@ void main() {
 
     expect(find.text("panel"), findsOneWidget);
     expect(context.read<LauncherState>().allAppsOpen, isTrue);
+  });
+
+  testWidgets("Showcase + minimalist: coming back with a panel open keeps the panel and all apps", (tester) async {
+    await openAllAppsFromShowcase(tester, minimalist: true);
+    final context = tester.element(find.byType(FLauncher));
+    showDialog(context: context, builder: (_) => const Text("panel"));
+    await tester.pumpAndSettle();
+
+    await leaveAndComeBack(tester);
+
+    expect(find.text("panel"), findsOneWidget);
+    expect(context.read<LauncherState>().allAppsOpen, isTrue);
+  });
+
+  testWidgets("Home pressed leaves the clock view", (tester) async {
+    await openAllAppsFromShowcase(tester);
+    final state = tester.element(find.byType(FLauncher)).read<LauncherState>();
+    // Switch to the clock view and press Home before it is drawn (drawing it needs more stubs).
+    state.toggleLauncherVisibility();
+    expect(state.launcherVisible, isFalse);
+
+    await pressHome(tester);
+
+    expect(state.launcherVisible, isTrue);
+    expect(find.byKey(Key("me.efesser.fav")), findsOneWidget);
+  });
+
+  testWidgets("The Home handler is removed when the launcher goes away", (tester) async {
+    await openAllAppsFromShowcase(tester);
+    expect(FLauncherChannel.hasHomePressedHandler, isTrue);
+
+    await tester.pumpWidget(const SizedBox());
+
+    expect(FLauncherChannel.hasHomePressedHandler, isFalse);
   });
 
   testWidgets("Home pressed in minimalist mode hides the controls again", (tester) async {
