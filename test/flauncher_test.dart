@@ -231,6 +231,39 @@ void main() {
     verify(appsService.saveApplicationOrderInCategory(applicationsCategory));
   });
 
+  testWidgets("Home pressed during a reorder leaves the full apps view and the move alone", (tester) async {
+    final appsService = mkAppService();
+    final favorites = fakeCategory(name: "Favorites", order: 0, type: CategoryType.row);
+    favorites.applications.add(fakeApp(packageName: "me.efesser.fav", name: "Fav", version: "1.0.0"));
+    final applicationsCategory = fakeCategory(name: "Applications", order: 1, type: CategoryType.grid);
+    applicationsCategory.applications.add(fakeApp(packageName: "me.efesser.flauncher", name: "FLauncher", version: "1.0.0"));
+    applicationsCategory.applications.add(fakeApp(packageName: "me.efesser.flauncher.2", name: "FLauncher 2", version: "1.0.0"));
+    when(appsService.launcherSections).thenReturn([favorites, applicationsCategory]);
+    await _pumpWidgetWithProviders(tester, mkWallpaperService(), appsService, mkSettingsService(showcase: true));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown); // open all apps
+    await tester.pumpAndSettle();
+
+    await tester.longPress(find.byKey(Key("me.efesser.flauncher")));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Reorder"));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    final state = tester.element(find.byType(FLauncher)).read<LauncherState>();
+    expect(state.reorderInProgress, isTrue);
+
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'me.efesser.flauncher/method',
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('homePressed')),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+
+    // Still in the full apps view and still moving, so the move can still be confirmed and saved.
+    expect(find.byType(AppsGrid), findsOneWidget);
+    expect(state.reorderInProgress, isTrue);
+  });
+
   testWidgets("AppCard reorder cancels on Back button", (tester) async {
     final appsService = mkAppService();
     final applicationsCategory = fakeCategory(name: "Applications", order: 1, type: CategoryType.grid);

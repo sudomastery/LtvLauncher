@@ -113,9 +113,9 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
       // picker, an app's options over the full apps view) also leaves and returns, and still
       // needs what is underneath it.
       final nothingOnTop = ModalRoute.of(context)?.isCurrent ?? true;
-      if (fromBackground && nothingOnTop) {
+      if (fromBackground && nothingOnTop && !_launcherState.reorderInProgress) {
         _launcherState.showHome();
-        if (_settings.minimalistMode) _launcherState.setMinimalistActive(true);
+        _hideMinimalistControls();
       }
       context.read<UpdateService>().autoCheck();
     }
@@ -124,13 +124,23 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
   /// Home pressed while the launcher is on screen: close panels and dialogs, the full apps view
   /// and the clock view, and in minimalist mode hide the controls again, the way Home works
   /// everywhere else.
-  /// The first-run app picker, the update banner and a reorder in progress are left alone.
+  /// The first-run app picker and the update banner are left alone, and so is everything while an
+  /// app is being moved: closing the view would drop the move unsaved.
   void _onHomePressed() {
-    if (!mounted) return;
+    if (!mounted || _launcherState.reorderInProgress) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
     _launcherState.showHome();
     if (!_launcherState.launcherVisible) _launcherState.toggleLauncherVisibility(); // leave the clock view
-    if (_settings.minimalistMode) _launcherState.setMinimalistActive(true);
+    _hideMinimalistControls();
+  }
+
+  /// In minimalist mode, back to the bare wallpaper; not while the first-run app picker or the
+  /// update banner needs the screen and the keys.
+  void _hideMinimalistControls() {
+    if (!_settings.minimalistMode) return;
+    if (context.read<AppsService>().onboardingActive) return;
+    if (context.read<UpdateService>().bannerVisible) return;
+    _launcherState.setMinimalistActive(true);
   }
 
   static final _wakeKeys = {

@@ -66,7 +66,20 @@ class AppCard extends StatefulWidget
 }
 
 class _AppCardState extends State<AppCard> with TickerProviderStateMixin {
-  bool _moving = false;
+  bool _movingValue = false;
+  LauncherState? _launcherState;
+
+  /// Reorder mode. Kept in step with [LauncherState.reorderInProgress] so Home doesn't drop a move.
+  bool get _moving => _movingValue;
+  set _moving(bool moving) {
+    if (_movingValue == moving) return;
+    _movingValue = moving;
+    if (moving) {
+      _launcherState?.reorderStarted();
+    } else {
+      _launcherState?.reorderEnded();
+    }
+  }
   bool _clicked = false;
   late FocusNode _focusNode;
 
@@ -146,7 +159,19 @@ class _AppCardState extends State<AppCard> with TickerProviderStateMixin {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Optional: some tests build cards without a LauncherState.
+    try {
+      _launcherState ??= Provider.of<LauncherState>(context, listen: false);
+    } on ProviderNotFoundException {
+      _launcherState = null;
+    }
+  }
+
+  @override
   void dispose() {
+    if (_movingValue) _launcherState?.reorderEnded();
     if (_appsService != null) {
       _appsService!.removeListener(_onAppsServiceChanged);
     }

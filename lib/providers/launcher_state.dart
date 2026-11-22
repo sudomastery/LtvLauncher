@@ -48,6 +48,18 @@ class LauncherState extends ChangeNotifier
     notifyListeners();
   }
 
+  int _reordering = 0;
+
+  /// True while an app card is being moved (reorder mode). Leaving that screen would drop the
+  /// move unsaved, so Home and the return to the launcher leave it alone.
+  bool get reorderInProgress => _reordering > 0;
+
+  void reorderStarted() => _reordering++;
+
+  void reorderEnded() {
+    if (_reordering > 0) _reordering--;
+  }
+
   /// Back to the clean home screen: the showcase row on the wallpaper, not the full apps view.
   /// Called when the launcher comes back to the front (from an app or an HDMI input) and when
   /// Home is pressed while it is already in front.
