@@ -819,6 +819,23 @@ void main() {
     expect(state.minimalistHidden, isTrue);
   });
 
+  testWidgets("Minimalist auto-hide waits while an app is being moved", (tester) async {
+    await openAllAppsFromShowcase(tester, minimalist: true);
+    await tester.longPress(find.byKey(Key("me.efesser.other")));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Reorder"));
+    await tester.pumpAndSettle();
+    final state = tester.element(find.byType(FLauncher)).read<LauncherState>();
+    expect(state.reorderInProgress, isTrue);
+
+    // A minute and more without a key press.
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pump();
+
+    expect(find.byType(AppsGrid), findsOneWidget);
+    expect(state.reorderInProgress, isTrue);
+  });
+
   testWidgets("Showcase falls back to the full view when Favorites is empty", (tester) async {
     final appsService = mkAppService();
     final favorites = fakeCategory(name: "Favorites", order: 0, type: CategoryType.row);

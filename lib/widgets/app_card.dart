@@ -794,6 +794,9 @@ class _AppCardState extends State<AppCard> with TickerProviderStateMixin {
           application: widget.application,
         ),
       );
+      // The card may have gone while the panel was open; starting a reorder then would leave
+      // LauncherState.reorderInProgress stuck on.
+      if (!mounted) return;
       if (result == ApplicationInfoPanelResult.reorderApp) {
         setState(() => _moving = true);
       }

@@ -66,8 +66,10 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     _launcherState = context.read<LauncherState>();
     _settings.addListener(_syncMinimalist);
     FLauncherChannel().setHomePressedHandler(_homeHandler);
-    // The controls only hide while nothing (a panel, a dialog) is open on top of the home screen.
-    _launcherState.minimalistCanHide = () => mounted && (ModalRoute.of(context)?.isCurrent ?? true);
+    // The controls only hide while nothing (a panel, a dialog) is open on top of the home screen,
+    // and not while an app is being moved: hiding closes the full apps view and would drop the move.
+    _launcherState.minimalistCanHide = () =>
+        mounted && (ModalRoute.of(context)?.isCurrent ?? true) && !_launcherState.reorderInProgress;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _syncMinimalist(force: true);
