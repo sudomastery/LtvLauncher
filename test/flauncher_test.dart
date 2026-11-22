@@ -787,6 +787,26 @@ void main() {
     expect(find.byKey(Key("me.efesser.fav")), findsOneWidget);
   });
 
+  testWidgets("Coming back from another app or HDMI leaves the clock view", (tester) async {
+    await openAllAppsFromShowcase(tester);
+    final state = tester.element(find.byType(FLauncher)).read<LauncherState>();
+    // Clock view, then away and back before it is drawn (drawing it needs more stubs).
+    state.toggleLauncherVisibility();
+    expect(state.launcherVisible, isFalse);
+
+    // Away and back without drawing a frame in between.
+    for (final lifecycle in [
+      AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused,
+      AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(lifecycle);
+    }
+    await tester.pumpAndSettle();
+
+    expect(state.launcherVisible, isTrue);
+    expect(find.byKey(Key("me.efesser.fav")), findsOneWidget);
+  });
+
   testWidgets("The Home handler is removed when the launcher goes away", (tester) async {
     await openAllAppsFromShowcase(tester);
     expect(FLauncherChannel.hasHomePressedHandler, isTrue);

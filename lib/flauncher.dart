@@ -117,6 +117,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
       final nothingOnTop = ModalRoute.of(context)?.isCurrent ?? true;
       if (fromBackground && nothingOnTop && !_launcherState.reorderInProgress) {
         _launcherState.showHome();
+        if (!_launcherState.launcherVisible) _launcherState.toggleLauncherVisibility(); // leave the clock view
         _hideMinimalistControls();
       }
       context.read<UpdateService>().autoCheck();
