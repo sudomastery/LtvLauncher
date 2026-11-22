@@ -674,6 +674,59 @@ void main() {
     expect(find.byKey(Key("me.efesser.fav")), findsOneWidget);
   });
 
+  testWidgets("Showcase: a system overlay (focus lost and back) keeps all apps open", (tester) async {
+    await openAllAppsFromShowcase(tester);
+
+    // The Assistant or quick settings only takes focus: inactive, then resumed.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AppsGrid), findsOneWidget);
+  });
+
+  testWidgets("Showcase: coming back with a panel open over all apps keeps both", (tester) async {
+    await openAllAppsFromShowcase(tester);
+    final context = tester.element(find.byType(FLauncher));
+    showDialog(context: context, builder: (_) => const Text("panel"));
+    await tester.pumpAndSettle();
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(find.text("panel"), findsOneWidget);
+    expect(context.read<LauncherState>().allAppsOpen, isTrue);
+  });
+
+  testWidgets("Home pressed in minimalist mode hides the controls again", (tester) async {
+    final appsService = mkAppService();
+    final favorites = fakeCategory(name: "Favorites", order: 0, type: CategoryType.row);
+    favorites.applications.add(fakeApp(packageName: "me.efesser.fav", name: "Fav", version: "1.0.0"));
+    when(appsService.launcherSections).thenReturn([favorites]);
+    await _pumpWidgetWithProviders(
+        tester, mkWallpaperService(), appsService, mkSettingsService(showcase: true, minimalist: true));
+    await tester.pump();
+    final state = tester.element(find.byType(FLauncher)).read<LauncherState>();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown); // wake the controls
+    await tester.pump();
+    expect(state.minimalistHidden, isFalse);
+
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'me.efesser.flauncher/method',
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('homePressed')),
+      (_) {},
+    );
+    await tester.pump();
+
+    expect(state.minimalistHidden, isTrue);
+  });
+
   testWidgets("Showcase falls back to the full view when Favorites is empty", (tester) async {
     final appsService = mkAppService();
     final favorites = fakeCategory(name: "Favorites", order: 0, type: CategoryType.row);

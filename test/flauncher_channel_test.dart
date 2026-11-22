@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import 'dart:async';
+
 import 'package:flauncher/flauncher_channel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -264,5 +266,46 @@ void main() {
     await fLauncherChannel.openVpnSettings();
 
     expect(called, isTrue);
+  });
+
+  group("Home pressed handler", () {
+    Future<ByteData?> send(String method) {
+      final completer = Completer<ByteData?>();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
+        'me.efesser.flauncher/method',
+        const StandardMethodCodec().encodeMethodCall(MethodCall(method)),
+        completer.complete,
+      );
+      return completer.future;
+    }
+
+    test("calls the handler for homePressed and rejects other methods", () async {
+      var presses = 0;
+      void handler() => presses++;
+      FLauncherChannel().setHomePressedHandler(handler);
+
+      await send('homePressed');
+      expect(presses, 1);
+
+      final reply = await send('somethingElse');
+      // MissingPluginException is reported to native code as "not implemented" (an empty reply).
+      expect(reply, isNull);
+      expect(presses, 1);
+      FLauncherChannel().clearHomePressedHandler(handler);
+    });
+
+    test("clearing only removes the handler that is still registered", () async {
+      var first = 0, second = 0;
+      void a() => first++;
+      void b() => second++;
+      FLauncherChannel().setHomePressedHandler(a);
+      FLauncherChannel().setHomePressedHandler(b);
+      FLauncherChannel().clearHomePressedHandler(a); // stale: must not remove b
+
+      await send('homePressed');
+      expect(first, 0);
+      expect(second, 1);
+      FLauncherChannel().clearHomePressedHandler(b);
+    });
   });
 }

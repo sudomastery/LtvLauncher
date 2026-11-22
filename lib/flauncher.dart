@@ -79,7 +79,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     FocusManager.instance.removeEarlyKeyEventHandler(_onEarlyKey);
     _settings.removeListener(_syncMinimalist);
-    FLauncherChannel().setHomePressedHandler(null);
+    FLauncherChannel().clearHomePressedHandler(_onHomePressed);
     _launcherState.minimalistCanHide = () => true;
     super.dispose();
   }
@@ -93,12 +93,24 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     }
   }
 
+  /// Set when the launcher really goes to the background (another app or an HDMI input on top).
+  /// A system overlay such as the Assistant only takes focus (inactive), which must not reset.
+  bool _wasInBackground = false;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Back from another app or an HDMI input: start again from the clean home screen. Panels and
-    // dialogs stay open: a folder picker in settings also leaves and returns, and still needs them.
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _wasInBackground = true;
+      return;
+    }
     if (state == AppLifecycleState.resumed && mounted) {
-      _launcherState.showHome();
+      final fromBackground = _wasInBackground;
+      _wasInBackground = false;
+      // Back from another app or an HDMI input: show the clean home screen again, but only when
+      // nothing is open on top. A panel (settings with its folder picker, an app's options over
+      // the full apps view) also leaves and returns, and still needs what is underneath it.
+      final nothingOnTop = ModalRoute.of(context)?.isCurrent ?? true;
+      if (fromBackground && nothingOnTop) _launcherState.showHome();
       if (context.read<SettingsService>().minimalistMode) {
         context.read<LauncherState>().setMinimalistActive(true);
       }
@@ -106,12 +118,14 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     }
   }
 
-  /// Home pressed while the launcher is already in front: close the full apps view and anything
-  /// open on top of the home screen, the way Home works everywhere else.
+  /// Home pressed while the launcher is on screen: close panels and dialogs and the full apps
+  /// view, and in minimalist mode hide the controls again, the way Home works everywhere else.
+  /// The first-run app picker, the update banner and a reorder in progress are left alone.
   void _onHomePressed() {
     if (!mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
     _launcherState.showHome();
+    if (_settings.minimalistMode) _launcherState.setMinimalistActive(true);
   }
 
   static final _wakeKeys = {

@@ -28,14 +28,23 @@ class FLauncherChannel {
   static const _weatherEventChannel = EventChannel('me.efesser.flauncher/event_weather');
   static const _watchNextEventChannel = EventChannel('me.efesser.flauncher/event_watch_next');
 
-  /// Called when Home is pressed while the launcher is already in front (Android delivers that
-  /// as a new intent, not a resume, so the lifecycle doesn't report it).
-  void setHomePressedHandler(void Function()? onHomePressed) {
-    _methodChannel.setMethodCallHandler(onHomePressed == null
-        ? null
-        : (call) async {
-            if (call.method == 'homePressed') onHomePressed();
-          });
+  static void Function()? _homePressedHandler;
+
+  /// Called when Home is pressed while the launcher is on screen (Android delivers that as a new
+  /// intent, not a resume, so the lifecycle doesn't report it).
+  void setHomePressedHandler(void Function() onHomePressed) {
+    _homePressedHandler = onHomePressed;
+    _methodChannel.setMethodCallHandler((call) async {
+      if (call.method != 'homePressed') throw MissingPluginException('No Dart handler for ${call.method}');
+      _homePressedHandler?.call();
+    });
+  }
+
+  /// Removes [onHomePressed], unless another handler has replaced it since.
+  void clearHomePressedHandler(void Function() onHomePressed) {
+    if (!identical(_homePressedHandler, onHomePressed)) return;
+    _homePressedHandler = null;
+    _methodChannel.setMethodCallHandler(null);
   }
 
   Future<List<Map<dynamic, dynamic>>> getApplications() async {

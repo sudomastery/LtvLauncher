@@ -89,13 +89,34 @@ public class MainActivity extends FlutterActivity {
     private static final ExecutorService sIoExecutor = Executors.newFixedThreadPool(4);
 
     /**
-     * The launcher is singleTask, so pressing Home while it is already in front arrives here
-     * instead of as a resume. Tell Dart so it can go back to the clean home screen.
+     * True while another app (or an HDMI input) covers the launcher. Android pauses an activity
+     * before every new intent, so "paused" can't tell an on-screen Home press from a return; only
+     * a covered launcher is stopped.
+     */
+    private boolean stoppedSinceResume = false;
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        stoppedSinceResume = true;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        stoppedSinceResume = false;
+    }
+
+    /**
+     * The launcher is singleTask, so Home arrives here. Only a press while the launcher was on
+     * screen is reported to Dart (which then goes back to the clean home screen). A return from
+     * another app is handled by the lifecycle instead, and keeps open panels as they were.
      */
     @Override
     protected void onNewIntent(@NonNull Intent intent) {
         super.onNewIntent(intent);
-        if (Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_HOME) && methodChannel != null) {
+        boolean home = Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_HOME);
+        if (home && !stoppedSinceResume && methodChannel != null) {
             methodChannel.invokeMethod("homePressed", null);
         }
     }
