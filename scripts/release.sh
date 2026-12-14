@@ -41,5 +41,5 @@ cp build/app/outputs/flutter-apk/app-release.apk dist/LTvLauncher-Enhanced-unive
 ls -la dist
 
 echo "== publishing $TAG"
-gh release create "$TAG" dist/* --title "LTvLauncher Enhanced $VERSION" --generate-notes --target "$(git rev-parse --abbrev-ref HEAD)"
+gh release create "$TAG" dist/* --repo "${RELEASE_REPO:-sudomastery/LtvLauncher}" --title "LTvLauncher Enhanced $VERSION" --generate-notes --target "$(git rev-parse --abbrev-ref HEAD)"
 echo "Published. Installed launchers will offer it within a day, or right away via Settings, Updates."
