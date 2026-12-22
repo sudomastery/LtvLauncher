@@ -22,16 +22,26 @@ git rev-parse "$TAG" >/dev/null 2>&1 && { echo "Tag $TAG already exists." >&2; e
 
 set -a; . "$ENV_FILE"; set +a
 
-echo "== tests"
+echo "== packages and generated files"
 flutter pub get
 flutter pub run build_runner build --delete-conflicting-outputs
 flutter pub run drift_dev schema generate drift_schemas/ test/generated_migrations/
-flutter test --reporter compact || { echo "Tests failed; nothing was published." >&2; exit 1; }
+
+# The tests run next to the build to save time. Nothing is published unless both succeed.
+TEST_LOG="$(mktemp)"
+echo "== tests (in the background, log: $TEST_LOG)"
+flutter test --no-pub --reporter expanded >"$TEST_LOG" 2>&1 &
+TESTS=$!
+trap 'kill "$TESTS" 2>/dev/null || true' EXIT
 
 BUILD=$((10000 + $(git rev-list --count HEAD)))
 echo "== building $VERSION ($BUILD)"
-flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 --build-name "$VERSION" --build-number "$BUILD"
-flutter build apk --release --target-platform android-arm,android-arm64 --build-name "$VERSION" --build-number "$BUILD"
+flutter build apk --no-pub --release --split-per-abi --target-platform android-arm,android-arm64 --build-name "$VERSION" --build-number "$BUILD"
+flutter build apk --no-pub --release --target-platform android-arm,android-arm64 --build-name "$VERSION" --build-number "$BUILD"
+
+wait "$TESTS" || { tail -40 "$TEST_LOG"; echo "Tests failed; nothing was published." >&2; exit 1; }
+trap - EXIT
+tail -1 "$TEST_LOG"
 
 rm -rf dist && mkdir dist
 cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist/LTvLauncher-Enhanced-armeabi-v7a.apk
