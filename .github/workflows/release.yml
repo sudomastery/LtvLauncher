@@ -44,7 +44,6 @@ jobs:
 
       - name: Stop early if the signing secrets are missing
         if: steps.existing.outputs.skip != 'true'
-        if: steps.existing.outputs.skip != 'true'
         run: |
           for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
             if [ -z "${!name}" ]; then

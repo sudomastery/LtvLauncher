@@ -198,7 +198,7 @@ final class SelfAdb {
     }
 
     /**
-     * Installs a downloaded update over the running app ("pm install -r"). Android itself refuses the APK
+     * Installs a downloaded update over the running app (a streamed "install -r"). Android itself refuses the APK
      * unless it is signed with the same key as the installed app, so only releases signed by the owner apply.
      * The file must sit in the update folder, be a .apk, and match {@code expectedSha256}.
      */
@@ -219,10 +219,11 @@ final class SelfAdb {
                 return out;
             }
             try (Dadb dadb = connect(context)) {
-                AdbShellResponse response = dadb.shell("pm install -r \"" + apk.getPath() + "\"");
-                String text = response.getAllOutput().trim();
-                out.put("ok", response.getExitCode() == 0 && text.contains("Success"));
-                out.put("message", text);
+                // Streamed, because the system may not read an APK from this app's external files folder.
+                // Throws when the package manager refuses the APK.
+                dadb.install(apk, "-r");
+                out.put("ok", true);
+                out.put("message", "Success");
             }
         } catch (Exception e) {
             // The old process is replaced while "pm install" runs, so a dropped connection can be a success.
