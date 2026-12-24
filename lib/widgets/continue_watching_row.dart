@@ -36,11 +36,16 @@ class ContinueWatchingRow extends StatelessWidget {
         final hiddenPackages = settingsService.hiddenWatchNextPackages;
         final hideThreshold = settingsService.continueWatchingHideThreshold;
 
+        final hiddenApps = {
+          for (final app in appsService.applications)
+            if (app.hidden) app.packageName,
+        };
+
         List<WatchNextProgram> programs = watchNextService.programs
             .where((p) =>
                 !hiddenProgramIds.contains(p.id.toString()) &&
                 !hiddenPackages.contains(p.packageName) &&
-                !appsService.applications.any((app) => app.packageName == p.packageName && app.hidden))
+                !hiddenApps.contains(p.packageName))
             .where((p) {
               if (hideThreshold <= 0) return true;
               if (p.duration <= 0) return true;
@@ -260,14 +265,11 @@ class _WatchNextCardState extends State<WatchNextCard> with TickerProviderStateM
   void _onPressed() {
     if (!_clicked) {
       setState(() => _clicked = true);
-      Future.delayed(const Duration(milliseconds: 150), () {
-        if (!mounted) return;
-        widget.watchNextService.launch(widget.program);
-        Future.delayed(const Duration(milliseconds: 500), () {
-          if (mounted) {
-            setState(() => _clicked = false);
-          }
-        });
+      widget.watchNextService.launch(widget.program);
+      Future.delayed(const Duration(milliseconds: 650), () {
+        if (mounted) {
+          setState(() => _clicked = false);
+        }
       });
     }
   }
@@ -429,7 +431,7 @@ class _WatchNextCardState extends State<WatchNextCard> with TickerProviderStateM
           _animation.repeat(reverse: true);
         }
         highlightWidget = AnimatedBuilder(
-          animation: CurvedAnimation(parent: _animation, curve: Curves.easeInOut),
+          animation: _animation,
           builder: (context, child) {
             final opacity = 0.4 + (_animation.value * 0.6);
             return IgnorePointer(

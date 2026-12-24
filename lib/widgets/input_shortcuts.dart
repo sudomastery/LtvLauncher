@@ -61,10 +61,10 @@ class _InputChip extends StatefulWidget {
 class _InputChipState extends State<_InputChip> {
   bool _focused = false;
 
-  /// "HDMI 1" -> "1"; custom names such as "Xbox" are kept short.
+  /// "HDMI 1" -> "1"; custom names such as "Xbox" or "PS5" are kept, only shortened.
   String get _shortLabel {
     final label = widget.input.label.trim();
-    final digits = RegExp(r'\d+').firstMatch(label)?.group(0);
+    final digits = RegExp(r'^hdmi\D*(\d+)', caseSensitive: false).firstMatch(label)?.group(1);
     if (digits != null) return digits;
     return label.length > 6 ? label.substring(0, 6) : label;
   }

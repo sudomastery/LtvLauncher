@@ -175,7 +175,13 @@ class _LauncherSectionsPanelPageState extends State<LauncherSectionsPanelPage> {
           }
         },
         onKeyEvent: (node, event) {
-          if (event is! KeyDownEvent) return KeyEventResult.ignored;
+          if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
+          // A held key keeps moving up and down, but must not open, start or end anything a second time.
+          if (event is KeyRepeatEvent &&
+              event.logicalKey != LogicalKeyboardKey.arrowUp &&
+              event.logicalKey != LogicalKeyboardKey.arrowDown) {
+            return KeyEventResult.handled;
+          }
 
           if (isMoving) {
             if (event.logicalKey == LogicalKeyboardKey.arrowUp) {

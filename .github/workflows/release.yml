@@ -100,9 +100,9 @@ jobs:
           # Always going up, so an installed app accepts it as an update.
           BUILD=$((10000 + $(git rev-list --count HEAD)))
           echo "Building $VERSION ($BUILD)"
-          flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 \
+          flutter build apk --release --split-debug-info=build/symbols --split-per-abi --target-platform android-arm,android-arm64 \
             --build-name "$VERSION" --build-number "$BUILD"
-          flutter build apk --release --target-platform android-arm,android-arm64 \
+          flutter build apk --release --split-debug-info=build/symbols --target-platform android-arm,android-arm64 \
             --build-name "$VERSION" --build-number "$BUILD"
           mkdir dist
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist/LTvLauncher-Enhanced-armeabi-v7a.apk

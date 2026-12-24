@@ -186,8 +186,9 @@ class _BouncingDvdClockState extends State<_BouncingDvdClock> with SingleTickerP
   ];
 
   late Ticker _ticker;
-  double _x = 60.0;
-  double _y = 60.0;
+  // Only the position changes every frame. It moves the finished picture of the clock (see build) instead
+  // of building the clock again.
+  final ValueNotifier<Offset> _position = ValueNotifier(const Offset(60, 60));
   double _vx = 1.0;
   double _vy = 0.75;
   int _colorIndex = 0;
@@ -216,12 +217,12 @@ class _BouncingDvdClockState extends State<_BouncingDvdClock> with SingleTickerP
         : ((elapsed - _lastElapsed).inMicroseconds / 1000000.0).clamp(0.005, 0.05);
     _lastElapsed = elapsed;
 
-    final mediaQuery = MediaQuery.of(context).size;
+    final mediaQuery = MediaQuery.sizeOf(context);
     final maxWidth = mediaQuery.width;
     final maxHeight = mediaQuery.height;
 
-    double newX = _x + _vx * 60.0 * dt;
-    double newY = _y + _vy * 60.0 * dt;
+    double newX = _position.value.dx + _vx * 60.0 * dt;
+    double newY = _position.value.dy + _vy * 60.0 * dt;
     bool bounced = false;
 
     if (newX <= 0) {
@@ -244,18 +245,16 @@ class _BouncingDvdClockState extends State<_BouncingDvdClock> with SingleTickerP
       bounced = true;
     }
 
-    setState(() {
-      _x = newX;
-      _y = newY;
-      if (bounced) {
-        _colorIndex = (_colorIndex + 1) % _dvdColors.length;
-      }
-    });
+    _position.value = Offset(newX, newY);
+    if (bounced) {
+      setState(() => _colorIndex = (_colorIndex + 1) % _dvdColors.length);
+    }
   }
 
   @override
   void dispose() {
     _ticker.dispose();
+    _position.dispose();
     super.dispose();
   }
 
@@ -267,9 +266,12 @@ class _BouncingDvdClockState extends State<_BouncingDvdClock> with SingleTickerP
       fit: StackFit.expand,
       children: [
         Positioned(
-          left: _x,
-          top: _y,
-          child: Container(
+          left: 0,
+          top: 0,
+          child: ValueListenableBuilder<Offset>(
+            valueListenable: _position,
+            builder: (_, position, child) => Transform.translate(offset: position, child: child),
+            child: RepaintBoundary(
             key: _contentKey,
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -292,6 +294,7 @@ class _BouncingDvdClockState extends State<_BouncingDvdClock> with SingleTickerP
                   ),
                 ),
               ],
+            ),
             ),
           ),
         ),

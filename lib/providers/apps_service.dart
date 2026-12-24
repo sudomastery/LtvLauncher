@@ -28,7 +28,6 @@ import 'package:flauncher/database.dart';
 import 'package:flauncher/flauncher_channel.dart';
 import 'package:flutter/foundation.dart' hide Category;
 import 'package:flutter/widgets.dart';
-import 'package:pool/pool.dart';
 
 import '../models/app.dart';
 import '../models/category.dart';
@@ -42,8 +41,20 @@ class AppsService extends ChangeNotifier {
 
   List<LauncherSection> _launcherSections = List.empty(growable: true);
   Map<String, App> _applications = Map();
-  Map<String, Uint8List> _iconCache = Map();
-  Map<String, Uint8List> _bannerCache = Map();
+
+  /// Apps that are installed but switched off (for example the Play Store from the Optimizations menu).
+  /// They are not shown, but keep their sections, so they return to the same place.
+  final Map<String, App> _unavailableApps = {};
+
+  // One future per app, also for "this app has no banner", so every card shares a single request. A card
+  // reloads its image only when its future was replaced (see AppCard).
+  final Map<String, Future<Uint8List>> _iconCache = {};
+  final Map<String, Future<Uint8List>> _bannerCache = {};
+
+  void _forgetImages(String packageName) {
+    _iconCache.remove(packageName);
+    _bannerCache.remove(packageName);
+  }
 
   Map<int, Category> _categoriesById = Map();
   Map<String, Category>? _categoriesByNameCache;
@@ -113,8 +124,7 @@ class AppsService extends ChangeNotifier {
       }
 
       if (changedPackageName != null) {
-        _iconCache.remove(changedPackageName);
-        _bannerCache.remove(changedPackageName);
+        _forgetImages(changedPackageName);
       }
 
       switch (event["action"]) {
@@ -124,7 +134,7 @@ class AppsService extends ChangeNotifier {
           await _database.persistApps([_buildAppCompanion(applicationInfo)]);
 
           App newApp = App.fromSystem(applicationInfo);
-          App? existingApp = _applications[newApp.packageName];
+          App? existingApp = _knownApp(newApp.packageName);
 
           if (existingApp != null) {
             _updateExistingApp(existingApp, newApp);
@@ -149,35 +159,28 @@ class AppsService extends ChangeNotifier {
 
           for (Map<dynamic, dynamic> applicationInfo in applicationsInfo) {
             App newApp = App.fromSystem(applicationInfo);
-            App? existingApp = _applications[newApp.packageName];
+            App? existingApp = _knownApp(newApp.packageName);
 
             if (existingApp != null) {
               _updateExistingApp(existingApp, newApp);
             } else {
               _applications[newApp.packageName] = newApp;
             }
-            _iconCache.remove(newApp.packageName);
-            _bannerCache.remove(newApp.packageName);
+            _forgetImages(newApp.packageName);
+          }
+          break;
+        case "PACKAGE_DISABLED":
+          // Switched off, not uninstalled: take it off the screen and remember where it was.
+          final disabledApp = _takeOffScreen(event['packageName']);
+          if (disabledApp != null) {
+            _unavailableApps[disabledApp.packageName] = disabledApp;
           }
           break;
         case "PACKAGE_REMOVED":
           String packageName = event['packageName'];
           await _database.deleteApps([packageName]);
-
-          // Clear icon cache for removed app
-          _iconCache.remove(packageName);
-          _bannerCache.remove(packageName);
-
-          App? application = _applications.remove(packageName);
-
-          if (application != null) {
-            for (int categoryId in application.categoryOrders.keys) {
-              final category = _categoriesById[categoryId];
-              if (category != null) {
-                category.applications.remove(application);
-              }
-            }
-          }
+          _unavailableApps.remove(packageName);
+          _takeOffScreen(packageName);
           break;
       }
 
@@ -187,21 +190,35 @@ class AppsService extends ChangeNotifier {
     _initialized = true;
     notifyListeners();
 
-    // Pre-cache icons for visible apps
-    _preCacheIcons();
+    _preCacheFavoriteImages();
   }
 
-  Future<void> _preCacheIcons() async {
-    // Only cache apps that are not hidden
-    final visibleApps =
-        _applications.values.where((app) => !app.hidden).toList();
-    final pool = Pool(10);
-    for (var app in visibleApps) {
-      // Don't await, let it run in background with concurrency limit
-      pool.withResource(() => getAppIcon(app.packageName));
-      // Also cache banner if it's likely to be needed soon
-      pool.withResource(() => getAppBanner(app.packageName));
+  /// Loads the pictures of the Favorites, the first thing on screen. Every other card asks for its own
+  /// picture when it is built, so the start is not spent drawing apps nobody looks at.
+  Future<void> _preCacheFavoriteImages() async {
+    final favorites = _categoriesById.values
+        .firstWhereOrNull((category) => category.name == 'Favorites');
+    if (favorites == null) return;
+    for (final app in List<App>.from(favorites.applications)) {
+      if ((await getAppBanner(app.packageName)).isEmpty) {
+        await getAppIcon(app.packageName);
+      }
     }
+  }
+
+  /// The app as it was last known, also when it was switched off in the meantime.
+  App? _knownApp(String packageName) =>
+      _applications[packageName] ?? _unavailableApps.remove(packageName);
+
+  /// Removes the app from the list and from every section on screen. The database is left alone.
+  App? _takeOffScreen(String packageName) {
+    final application = _applications.remove(packageName);
+    if (application != null) {
+      for (final categoryId in application.categoryOrders.keys) {
+        _categoriesById[categoryId]?.applications.remove(application);
+      }
+    }
+    return application;
   }
 
   void _updateExistingApp(App existingApp, App newApp) {
@@ -318,10 +335,16 @@ class AppsService extends ChangeNotifier {
   /// Saves the chosen apps, in the order given, as the Favorites row and ends the onboarding.
   Future<void> completeOnboarding(List<App> selected) async {
     final favorites = await getOrCreateFavoritesCategory();
+    // Favorites the picker does not offer (such as the TV settings) could not be ticked, so they stay.
+    final offered = onboardingChoices.map((app) => app.packageName).toSet();
+    final chosen = selected.map((app) => app.packageName).toSet();
+    final notOffered = favorites.applications
+        .where((app) => !offered.contains(app.packageName) && !chosen.contains(app.packageName))
+        .toList();
     for (final app in List<App>.from(favorites.applications)) {
       await removeFromCategory(app, favorites);
     }
-    for (final app in selected) {
+    for (final app in [...selected, ...notOffered]) {
       await addToCategory(app, favorites, shouldNotifyListeners: false);
     }
     try {
@@ -453,7 +476,12 @@ class AppsService extends ChangeNotifier {
     await prefs.setBool(migrationKey, true);
   }
 
-  Future<void> refreshState() => _refreshState(shouldNotifyListeners: true);
+  Future<void> refreshState() {
+    // Called after a backup was restored, which can bring other custom banners.
+    _iconCache.clear();
+    _bannerCache.clear();
+    return _refreshState(shouldNotifyListeners: true);
+  }
 
   Future<void> _refreshState({bool shouldNotifyListeners = true}) async {
     Future<List<App>> appsFromDatabaseFuture = _database.getApplications();
@@ -463,6 +491,10 @@ class AppsService extends ChangeNotifier {
     Future<List<LauncherSpacer>> spacersFuture = _database.getLauncherSpacers();
     List<Map<dynamic, dynamic>> appsFromSystem =
         await _fLauncherChannel.getApplications();
+    if (appsFromSystem.isEmpty) {
+      // A TV always has apps, so the listing failed (it can while the TV is still starting). Try once more.
+      appsFromSystem = await _fLauncherChannel.getApplications();
+    }
     Iterable<MapEntry<String, (Map, AppsCompanion)>> appEntries =
         appsFromSystem.map((appFromSystem) => new MapEntry(
             appFromSystem['packageName'],
@@ -474,9 +506,17 @@ class AppsService extends ChangeNotifier {
     final Set<String> knownPackageNames =
         appsFromDatabaseBefore.map((a) => a.packageName).toSet();
 
-    final List<String> uninstalledPackageNames = knownPackageNames
+    // Missing from the list is not the same as uninstalled: a switched off app is missing too, and must
+    // keep its sections. Only what the TV confirms to be gone is deleted.
+    final List<String> missingPackageNames = knownPackageNames
         .where((pkg) => !appsFromSystemByPackageName.containsKey(pkg))
         .toList();
+    final Set<String>? stillInstalled = missingPackageNames.isEmpty
+        ? const {}
+        : await _fLauncherChannel.getInstalledPackages(missingPackageNames);
+    final List<String> uninstalledPackageNames = stillInstalled == null
+        ? const []
+        : missingPackageNames.where((pkg) => !stillInstalled.contains(pkg)).toList();
     if (uninstalledPackageNames.isNotEmpty) {
       await _database.deleteApps(uninstalledPackageNames);
     }
@@ -507,6 +547,14 @@ class AppsService extends ChangeNotifier {
         .where((application) =>
             appsFromSystemByPackageName.containsKey(application.packageName))
         .map((application) => MapEntry(application.packageName, application)));
+    final uninstalled = uninstalledPackageNames.toSet();
+    _unavailableApps
+      ..clear()
+      ..addEntries(appsFromDatabase
+          .where((application) =>
+              !_applications.containsKey(application.packageName) &&
+              !uninstalled.contains(application.packageName))
+          .map((application) => MapEntry(application.packageName, application)));
 
     _launcherSections.clear();
     _launcherSections.addAll(categories);
@@ -518,6 +566,12 @@ class AppsService extends ChangeNotifier {
       for (AppCategory appCategory in appsCategories) {
         (appsCategoriesByPackage[appCategory.appPackageName] ??= [])
             .add(appCategory);
+      }
+    }
+
+    for (final application in _unavailableApps.values) {
+      for (final appCategory in appsCategoriesByPackage[application.packageName] ?? const <AppCategory>[]) {
+        application.categoryOrders[appCategory.categoryId] = appCategory.order;
       }
     }
 
@@ -669,20 +723,19 @@ class AppsService extends ChangeNotifier {
     return _categoriesByNameCache![targetName] ?? _fallbackCategoryCache;
   }
 
-  Future<Uint8List> getAppBanner(String packageName) async {
-    if (_bannerCache.containsKey(packageName)) {
-      return _bannerCache[packageName]!;
-    }
+  /// The app's banner, or an empty list when it has none. Returns the same future until the app or its
+  /// custom banner changes.
+  Future<Uint8List> getAppBanner(String packageName) =>
+      _bannerCache[packageName] ??= _loadAppBanner(packageName);
 
+  Future<Uint8List> _loadAppBanner(String packageName) async {
     try {
       final prefs = await _prefsAsync;
       final customBannerPath = prefs.getString('custom_banner_$packageName');
       if (customBannerPath != null) {
         final file = File(customBannerPath);
         if (await file.exists()) {
-          final bytes = await file.readAsBytes();
-          _bannerCache[packageName] = bytes;
-          return bytes;
+          return await file.readAsBytes();
         }
       }
     } on FileSystemException {
@@ -693,11 +746,7 @@ class AppsService extends ChangeNotifier {
       // Ignore other errors reading custom banner
     }
 
-    final bytes = await _fLauncherChannel.getApplicationBanner(packageName);
-    if (bytes.isNotEmpty) {
-      _bannerCache[packageName] = bytes;
-    }
-    return bytes;
+    return _fLauncherChannel.getApplicationBanner(packageName);
   }
 
   Future<void> setCustomAppBanner(String packageName, String imagePath) async {
@@ -729,36 +778,47 @@ class AppsService extends ChangeNotifier {
 
   App? getApp(String packageName) => _applications[packageName];
 
-  Future<Uint8List> getAppIcon(String packageName) async {
-    if (_iconCache.containsKey(packageName)) {
-      return _iconCache[packageName]!;
-    }
+  /// The app's icon. Returns the same future until the app changes.
+  Future<Uint8List> getAppIcon(String packageName) =>
+      _iconCache[packageName] ??= _loadAppIcon(packageName);
+
+  Future<Uint8List> _loadAppIcon(String packageName) async {
     final bytes = await _fLauncherChannel.getApplicationIcon(packageName);
-    if (bytes.isNotEmpty) {
-      _iconCache[packageName] = bytes;
+    if (bytes.isEmpty) {
+      // Every app has an icon, so this was a failure: let the next request try again.
+      _iconCache.remove(packageName);
     }
     return bytes;
   }
 
   Future<void> launchApp(App app) async {
+    // Open the app first; the bookkeeping must not make the user wait.
+    final launched = app.action == null
+        ? _fLauncherChannel.launchApp(app.packageName)
+        : _fLauncherChannel.launchActivityFromAction(app.action!);
+
     app.lastLaunchedAt = DateTime.now();
-    await _database.updateApp(app.packageName,
-        AppsCompanion(lastLaunchedAt: Value(app.lastLaunchedAt)));
+    for (final categoryId in app.categoryOrders.keys) {
+      final category = _categoriesById[categoryId];
+      if (category != null && category.sort == CategorySort.lastUsed) {
+        sortCategory(category);
+      }
+    }
     notifyListeners();
 
-    Future<void> future;
-    if (app.action == null) {
-      future = _fLauncherChannel.launchApp(app.packageName);
-    } else {
-      future = _fLauncherChannel.launchActivityFromAction(app.action!);
-    }
-
-    return future;
+    await Future.wait([
+      launched,
+      _database.updateApp(app.packageName,
+          AppsCompanion(lastLaunchedAt: Value(app.lastLaunchedAt))),
+    ]);
   }
 
   /// Force closes an app. Returns {ok, message}.
   Future<Map<String, dynamic>> forceStopApplication(App app) =>
       _fLauncherChannel.forceStopApp(app.packageName);
+
+  /// How long closing the other apps may hold up opening the chosen one.
+  static const optimizeTimeout = Duration(seconds: 10);
 
   /// Optimize mode: closes every other running app, then opens [app]. The app is opened even when closing the
   /// others failed (for example Network debugging is off), so the cleanup never blocks the main action; the
@@ -766,7 +826,14 @@ class AppsService extends ChangeNotifier {
   Future<Map<String, dynamic>> launchOptimized(App app) async {
     Map<String, dynamic> result;
     try {
-      result = await _fLauncherChannel.closeAllAppsExcept(app.packageName);
+      // SelfAdb stops closing apps after the same time, so nothing is closed behind the opened app.
+      result = await _fLauncherChannel.closeAllAppsExcept(app.packageName).timeout(optimizeTimeout);
+    } on TimeoutException {
+      result = {
+        'ok': false,
+        'message': 'The TV did not answer. Accept the "Allow debugging?" prompt if it is on screen.',
+        'closed': <String>[],
+      };
     } catch (e) {
       result = {'ok': false, 'message': e.toString(), 'closed': <String>[]};
     }
@@ -809,7 +876,9 @@ class AppsService extends ChangeNotifier {
         order: nextOrder,
       ));
       app.categoryOrders[categoryFound.id] = nextOrder;
-      categoryFound.applications.add(app);
+      if (!app.hidden) {
+        categoryFound.applications.add(app);
+      }
       nextOrder++;
     }
 
@@ -1140,18 +1209,29 @@ class AppsService extends ChangeNotifier {
 
     LauncherSection section = _launcherSections[index];
     if (section is Category) {
-      final appsInCategory = List<App>.from(section.applications);
+      // Hidden apps are not in section.applications, but belong to it just the same.
+      final appsInCategory = [
+        ...section.applications,
+        ..._applications.values.where(
+            (app) => app.hidden && app.categoryOrders.containsKey(section.id)),
+      ];
       for (final app in appsInCategory) {
         app.categoryOrders.remove(section.id);
       }
+      _unavailableApps.removeWhere((_, app) =>
+          app.categoryOrders.remove(section.id) != null && app.categoryOrders.isEmpty);
+
+      // Gone before a new home is looked up, or the section could be picked as its own replacement.
+      _categoriesById.remove(section.id);
+      _invalidateCategoryCache();
 
       final Map<Category, List<App>> fallbackGroups = {};
       for (final app in appsInCategory) {
         final hasOtherCategories = app.categoryOrders.keys
-            .any((id) => id != section.id && _categoriesById.containsKey(id));
+            .any(_categoriesById.containsKey);
         if (!hasOtherCategories) {
           final targetCategory = _findTargetCategoryForNewApp(app.sideloaded);
-          if (targetCategory != null && targetCategory.id != section.id) {
+          if (targetCategory != null) {
             (fallbackGroups[targetCategory] ??= []).add(app);
           }
         }
@@ -1163,8 +1243,6 @@ class AppsService extends ChangeNotifier {
       }
 
       await _database.deleteCategory(section.id);
-      _categoriesById.remove(section.id);
-      _invalidateCategoryCache();
     } else {
       await _database.deleteSpacer(section.id);
     }

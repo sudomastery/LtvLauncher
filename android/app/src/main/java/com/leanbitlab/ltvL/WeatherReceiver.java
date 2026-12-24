@@ -22,6 +22,11 @@ public class WeatherReceiver extends BroadcastReceiver {
         sListener = listener;
     }
 
+    /** Removes [listener], unless a newer screen has registered its own since. */
+    public static void clearListener(WeatherListener listener) {
+        if (sListener == listener) sListener = null;
+    }
+
     @Override
     public void onReceive(Context context, Intent intent) {
         if (intent == null) return;

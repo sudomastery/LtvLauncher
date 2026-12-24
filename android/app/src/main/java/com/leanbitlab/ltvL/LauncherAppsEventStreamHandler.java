@@ -86,6 +86,13 @@ public class LauncherAppsEventStreamHandler implements EventChannel.StreamHandle
                         _eventSink.success(new java.util.HashMap<String, Object>() {{ put("action", "PACKAGE_CHANGED"); put("activityInfo", application); }});
                     } catch (Exception ignored) {}
                 });
+            } else if (_activity.isDisabled(packageName)) {
+                // Switched off, not uninstalled: it leaves the screen but keeps its place.
+                _activity.runOnUiThread(() -> {
+                    try {
+                        _eventSink.success(new java.util.HashMap<String, Object>() {{ put("action", "PACKAGE_DISABLED"); put("packageName", packageName); }});
+                    } catch (Exception ignored) {}
+                });
             }
         }
 

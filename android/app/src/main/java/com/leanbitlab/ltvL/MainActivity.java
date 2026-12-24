@@ -87,6 +87,73 @@ public class MainActivity extends FlutterActivity {
     /** Kept so native code can call into Dart, e.g. to report a Home press. */
     private MethodChannel methodChannel;
     private static final ExecutorService sIoExecutor = Executors.newFixedThreadPool(4);
+    /** Icons and banners: two low priority threads, so drawing them never competes with the remote or an app launch. */
+    private static final ExecutorService sImageExecutor = Executors.newFixedThreadPool(2, task -> new Thread(() -> {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        task.run();
+    }, "app-images"));
+    /** Kept so everything they registered with the system can be released when the screen goes away. */
+    private final Map<EventChannel, EventChannel.StreamHandler> streamHandlers = new HashMap<>();
+
+    private interface UsageQuery {
+        long bytes();
+    }
+
+    private interface Work {
+        Object run() throws Exception;
+    }
+
+    /** Runs [work] off the main thread (which also handles the remote) and answers Dart on it. */
+    private void answerFrom(ExecutorService executor, MethodChannel.Result result, Work work) {
+        executor.execute(() -> {
+            try {
+                final Object value = work.run();
+                runOnUiThread(() -> result.success(value));
+            } catch (Throwable t) {
+                runOnUiThread(() -> result.error("ERROR", String.valueOf(t.getMessage()), null));
+            }
+        });
+    }
+
+    private void answerUsage(MethodChannel.Result result, UsageQuery usageOf) {
+        sIoExecutor.execute(() -> {
+            long usage;
+            try {
+                usage = usageOf.bytes();
+            } catch (RuntimeException e) {
+                usage = 0;
+            }
+            final long bytes = usage;
+            runOnUiThread(() -> {
+                if (bytes == -1) {
+                    result.error("PERMISSION_DENIED", "Usage stats permission not granted", null);
+                } else {
+                    result.success(bytes);
+                }
+            });
+        });
+    }
+
+    private void listen(BinaryMessenger messenger, String name, EventChannel.StreamHandler handler) {
+        EventChannel channel = new EventChannel(messenger, name);
+        channel.setStreamHandler(handler);
+        streamHandlers.put(channel, handler);
+    }
+
+    @Override
+    public void cleanUpFlutterEngine(@NonNull FlutterEngine flutterEngine) {
+        // Dart does not cancel its streams when the screen is destroyed, so release the listeners here.
+        for (Map.Entry<EventChannel, EventChannel.StreamHandler> entry : streamHandlers.entrySet()) {
+            entry.getKey().setStreamHandler(null);
+            entry.getValue().onCancel(null);
+        }
+        streamHandlers.clear();
+        if (methodChannel != null) {
+            methodChannel.setMethodCallHandler(null);
+            methodChannel = null;
+        }
+        super.cleanUpFlutterEngine(flutterEngine);
+    }
 
     /**
      * The launcher is singleTask, so Home arrives here. Only a press while the launcher was the
@@ -116,9 +183,19 @@ public class MainActivity extends FlutterActivity {
         methodChannel = new MethodChannel(messenger, METHOD_CHANNEL);
         methodChannel.setMethodCallHandler((call, result) -> {
             switch (call.method) {
-                case "getApplications" -> result.success(getApplications());
-                case "getApplicationBanner" -> result.success(getApplicationBanner(call.arguments()));
-                case "getApplicationIcon" -> result.success(getApplicationIcon(call.arguments()));
+                case "getApplications" -> answerFrom(sIoExecutor, result, this::getApplications);
+                case "getInstalledPackages" -> {
+                    final List<String> asked = call.arguments();
+                    answerFrom(sIoExecutor, result, () -> installedPackages(asked));
+                }
+                case "getApplicationBanner" -> {
+                    final String bannerPackage = call.arguments();
+                    answerFrom(sImageExecutor, result, () -> getApplicationBanner(bannerPackage));
+                }
+                case "getApplicationIcon" -> {
+                    final String iconPackage = call.arguments();
+                    answerFrom(sImageExecutor, result, () -> getApplicationIcon(iconPackage));
+                }
                 case "launchActivityFromAction" -> result.success(launchActivityFromAction(call.arguments()));
                 case "launchApp" -> result.success(launchApp(call.arguments()));
                 case "openUrl" -> result.success(openUrl(call.arguments()));
@@ -130,30 +207,9 @@ public class MainActivity extends FlutterActivity {
                 case "checkForGetContentAvailability" -> result.success(checkForGetContentAvailability());
                 case "startAmbientMode" -> result.success(startAmbientMode());
                 case "getActiveNetworkInformation" -> result.success(getActiveNetworkInformation());
-                case "getDailyDataUsage" -> {
-                    long usage = getDailyDataUsage();
-                    if (usage == -1) {
-                        result.error("PERMISSION_DENIED", "Usage stats permission not granted", null);
-                    } else {
-                        result.success(usage);
-                    }
-                }
-                case "getWeeklyDataUsage" -> {
-                    long usage = getWeeklyDataUsage();
-                    if (usage == -1) {
-                        result.error("PERMISSION_DENIED", "Usage stats permission not granted", null);
-                    } else {
-                        result.success(usage);
-                    }
-                }
-                case "getMonthlyDataUsage" -> {
-                    long usage = getMonthlyDataUsage();
-                    if (usage == -1) {
-                        result.error("PERMISSION_DENIED", "Usage stats permission not granted", null);
-                    } else {
-                        result.success(usage);
-                    }
-                }
+                case "getDailyDataUsage" -> answerUsage(result, this::getDailyDataUsage);
+                case "getWeeklyDataUsage" -> answerUsage(result, this::getWeeklyDataUsage);
+                case "getMonthlyDataUsage" -> answerUsage(result, this::getMonthlyDataUsage);
                 case "checkUsageStatsPermission" -> result.success(checkUsageStatsPermission());
                 case "requestUsageStatsPermission" -> {
                     requestUsageStatsPermission();
@@ -202,7 +258,7 @@ public class MainActivity extends FlutterActivity {
                         result.success(true);
                     }
                 }
-                case "getWatchNextPrograms" -> result.success(getWatchNextPrograms());
+                case "getWatchNextPrograms" -> answerFrom(sIoExecutor, result, this::getWatchNextPrograms);
                 case "deleteWatchNextProgram" -> {
                     Number id = call.argument("id");
                     if (id != null) {
@@ -258,21 +314,15 @@ public class MainActivity extends FlutterActivity {
                         runOnUiThread(() -> result.success(outcome));
                     });
                 }
-                case "playClickSound" -> {
-                    getWindow().getDecorView().playSoundEffect(android.view.SoundEffectConstants.CLICK);
-                    result.success(null);
-                }
                 default -> result.notImplemented();
             }
         });
 
-        new EventChannel(messenger, APPS_EVENT_CHANNEL).setStreamHandler(
-                new LauncherAppsEventStreamHandler(this));
+        listen(messenger, APPS_EVENT_CHANNEL, new LauncherAppsEventStreamHandler(this));
 
-        new EventChannel(messenger, NETWORK_EVENT_CHANNEL).setStreamHandler(
-                new NetworkEventStreamHandler(this));
+        listen(messenger, NETWORK_EVENT_CHANNEL, new NetworkEventStreamHandler(this));
 
-        new EventChannel(messenger, NOTIFICATIONS_EVENT_CHANNEL).setStreamHandler(
+        listen(messenger, NOTIFICATIONS_EVENT_CHANNEL,
                 new EventChannel.StreamHandler() {
                     private LauncherNotificationListenerService.NotificationListener listener;
 
@@ -302,11 +352,13 @@ public class MainActivity extends FlutterActivity {
                 }
         );
 
-        new EventChannel(messenger, WEATHER_EVENT_CHANNEL).setStreamHandler(
+        listen(messenger, WEATHER_EVENT_CHANNEL,
                 new EventChannel.StreamHandler() {
+                    private WeatherReceiver.WeatherListener weatherListener;
+
                     @Override
                     public void onListen(Object arguments, EventChannel.EventSink events) {
-                        WeatherReceiver.setListener(weatherJson -> {
+                        weatherListener = weatherJson -> {
                             runOnUiThread(() -> {
                                 try {
                                     events.success(weatherJson);
@@ -314,7 +366,8 @@ public class MainActivity extends FlutterActivity {
                                     e.printStackTrace();
                                 }
                             });
-                        });
+                        };
+                        WeatherReceiver.setListener(weatherListener);
                         String latest = getLatestWeatherData();
                         if (latest != null) {
                             events.success(latest);
@@ -323,12 +376,13 @@ public class MainActivity extends FlutterActivity {
 
                     @Override
                     public void onCancel(Object arguments) {
-                        WeatherReceiver.setListener(null);
+                        WeatherReceiver.clearListener(weatherListener);
+                        weatherListener = null;
                     }
                 }
         );
 
-        new EventChannel(messenger, WATCH_NEXT_EVENT_CHANNEL).setStreamHandler(
+        listen(messenger, WATCH_NEXT_EVENT_CHANNEL,
                 new EventChannel.StreamHandler() {
                     private ContentObserver watchNextObserver;
                     private boolean isObserverRegistered = false;
@@ -415,7 +469,10 @@ public class MainActivity extends FlutterActivity {
                 } else {
                     nonTvActivitiesInfo = activitiesInfo.second;
                 }
-            } catch (InterruptedException | ExecutionException ignored) {
+            } catch (InterruptedException | ExecutionException e) {
+                // A partial list would look like uninstalled apps, so report the failure instead.
+                executor.shutdownNow();
+                throw new IllegalStateException("Could not list the apps", e);
             } finally {
                 completed += 1;
             }
@@ -485,10 +542,35 @@ public class MainActivity extends FlutterActivity {
         return applications;
     }
 
+    /** The packages out of [packageNames] that are on the TV, including ones that are switched off. */
+    private List<String> installedPackages(List<String> packageNames) {
+        List<String> installed = new ArrayList<>();
+        for (String packageName : packageNames) {
+            if (isInstalled(packageName)) installed.add(packageName);
+        }
+        return installed;
+    }
+
+    private boolean isInstalled(String packageName) {
+        try {
+            getPackageManager().getApplicationInfo(packageName, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
+    }
+
+    /** True when the app is on the TV but switched off, such as the Play Store from the Optimizations menu. */
+    boolean isDisabled(String packageName) {
+        return isInstalled(packageName) && !isPackageEnabled(packageName);
+    }
+
     public Map<String, Serializable> getApplication(String packageName) {
         Map<String, Serializable> map = new java.util.HashMap<>();
         PackageManager packageManager = getPackageManager();
         Intent intent = packageManager.getLeanbackLaunchIntentForPackage(packageName);
+        // Same rule as getApplications: an app without a TV entry counts as sideloaded.
+        boolean sideloaded = intent == null;
 
         if (intent == null) {
             intent = packageManager.getLaunchIntentForPackage(packageName);
@@ -498,7 +580,7 @@ public class MainActivity extends FlutterActivity {
             ActivityInfo activityInfo = intent.resolveActivityInfo(getPackageManager(), 0);
 
             if (activityInfo != null) {
-                map = buildAppMap(activityInfo, false, null);
+                map = buildAppMap(activityInfo, sideloaded, null);
             }
         }
 
@@ -1571,7 +1653,7 @@ public class MainActivity extends FlutterActivity {
     }
 
     private boolean isAccessibilityServiceEnabled() {
-        String service = getPackageName() + "/" + LauncherAccessibilityService.class.getName();
+        ComponentName service = new ComponentName(this, LauncherAccessibilityService.class);
         int accessibilityEnabled = 0;
         try {
             accessibilityEnabled = Settings.Secure.getInt(
@@ -1590,7 +1672,7 @@ public class MainActivity extends FlutterActivity {
             if (settingValue != null) {
                 String[] services = settingValue.split(":");
                 for (String s : services) {
-                    if (s.equalsIgnoreCase(service)) {
+                    if (service.equals(ComponentName.unflattenFromString(s))) {
                         return true;
                     }
                 }

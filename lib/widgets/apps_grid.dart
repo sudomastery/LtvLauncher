@@ -42,21 +42,19 @@ class AppsGrid extends StatelessWidget
     this.isFirstSection = false,
   }) : super(key: key);
 
+  /// Returns a sliver: only the rows on screen (and a little beyond) are built, not every app at once.
+  /// The title goes above it in the same scroll view, see [AppsGridTitle].
   @override
   Widget build(BuildContext context) {
-    Widget categoryContent;
     if (applications.isEmpty) {
-      categoryContent = categoryContainerEmptyState(context);
+      return SliverToBoxAdapter(child: categoryContainerEmptyState(context));
     }
-    else {
-      categoryContent = GridView.custom(
-        clipBehavior: Clip.none,
-        physics: const NeverScrollableScrollPhysics(),
-        primary: false,
-        shrinkWrap: true,
+
+    return SliverPadding(
+      padding: const EdgeInsets.all(16),
+      sliver: SliverGrid(
         gridDelegate: _buildSliverGridDelegate(),
-        padding: EdgeInsets.all(16),
-        childrenDelegate: SliverChildBuilderDelegate(
+        delegate: SliverChildBuilderDelegate(
           childCount: applications.length,
           findChildIndexCallback: _findChildIndex,
           (context, index) {
@@ -78,50 +76,9 @@ class AppsGrid extends StatelessWidget
             );
           }
         )
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Selector<SettingsService, (bool, bool)>(
-          selector: (context, service) =>
-              (service.showCategoryTitles, service.showCategoryAppCount),
-          builder: (context, settings, _) {
-            final (showCategoriesTitle, showCategoryAppCount) = settings;
-            if (showCategoriesTitle) {
-              return Padding(
-                padding: const EdgeInsets.only(left: 16, bottom: 8),
-                child: Row(
-                  children: [
-                    Text(category.name,
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleLarge!
-                          .copyWith(shadows: [const Shadow(color: Colors.black54, offset: Offset(1, 1), blurRadius: 8)])
-                    ),
-                    if (showCategoryAppCount) ...[
-                      const SizedBox(width: 8),
-                      Text('•  ${applications.length}',
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodyMedium!
-                            .copyWith(color: Colors.white54)
-                      ),
-                    ],
-                  ],
-                ),
-              );
-            }
-
-            return const SizedBox.shrink();
-          }
-        ),
-        categoryContent
-      ],
+      ),
     );
   }
-
 
   int? _findChildIndex(Key key) {
     final valueKey = key as ValueKey<String>;
@@ -185,4 +142,44 @@ class AppsGrid extends StatelessWidget
         crossAxisSpacing: 16,
       );
 
+}
+
+/// The name (and app count) above an [AppsGrid], when the settings ask for it.
+class AppsGridTitle extends StatelessWidget {
+  final Category category;
+  final List<App> applications;
+
+  const AppsGridTitle({super.key, required this.category, required this.applications});
+
+  @override
+  Widget build(BuildContext context) => Selector<SettingsService, (bool, bool)>(
+    selector: (context, service) => (service.showCategoryTitles, service.showCategoryAppCount),
+    builder: (context, settings, _) {
+      final (showCategoriesTitle, showCategoryAppCount) = settings;
+      if (!showCategoriesTitle) return const SizedBox.shrink();
+
+      return Padding(
+        padding: const EdgeInsets.only(left: 16, bottom: 8),
+        child: Row(
+          children: [
+            Text(category.name,
+              style: Theme.of(context)
+                  .textTheme
+                  .titleLarge!
+                  .copyWith(shadows: [const Shadow(color: Colors.black54, offset: Offset(1, 1), blurRadius: 8)])
+            ),
+            if (showCategoryAppCount) ...[
+              const SizedBox(width: 8),
+              Text('•  ${applications.length}',
+                style: Theme.of(context)
+                    .textTheme
+                    .bodyMedium!
+                    .copyWith(color: Colors.white54)
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+  );
 }

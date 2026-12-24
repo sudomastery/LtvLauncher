@@ -23,7 +23,6 @@ dependencies:
   sqlite3_flutter_libs: ^0.5.13
   flutter_localizations:
     sdk: flutter
-  pool: ^1.5.2
   share_plus: ^10.0.0
 
 dev_dependencies:

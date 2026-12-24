@@ -195,7 +195,7 @@ class _AccessibilityPageState extends State<AccessibilityPage> with WidgetsBindi
                 borderRadius: BorderRadius.circular(4),
               ),
               child: SelectableText(
-                'adb shell settings put secure enabled_accessibility_services $packageName/$packageName.LauncherAccessibilityService',
+                'adb shell settings put secure enabled_accessibility_services $packageName/com.leanbitlab.ltvL.LauncherAccessibilityService',
                 style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
               ),
             ),

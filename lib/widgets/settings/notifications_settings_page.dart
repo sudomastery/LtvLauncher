@@ -182,7 +182,7 @@ class _NotificationsSettingsPageState extends State<NotificationsSettingsPage> w
                 borderRadius: BorderRadius.circular(4),
               ),
               child: SelectableText(
-                'adb shell cmd notification allow_listener $packageName/$packageName.LauncherNotificationListenerService',
+                'adb shell cmd notification allow_listener $packageName/com.leanbitlab.ltvL.LauncherNotificationListenerService',
                 style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
               ),
             ),

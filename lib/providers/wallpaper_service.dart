@@ -95,7 +95,8 @@ class WallpaperService extends ChangeNotifier with WidgetsBindingObserver {
     if (enabled != _lastTimeBasedEnabled) {
       _lastTimeBasedEnabled = enabled;
       _updateTimerState();
-      _updateWallpaper();
+      // The day and night pictures take over from the slideshow, or give the screen back to it.
+      if (_initialized) _restartSlideshow(advanceNow: true);
     }
     if (!_initialized) return;
     final slideshowEnabled = _settingsService.wallpaperSlideshowEnabled;
@@ -163,6 +164,11 @@ class WallpaperService extends ChangeNotifier with WidgetsBindingObserver {
     return true;
   }
 
+  /// The user switched on day and night wallpapers and picked at least one: that is more specific than the slideshow.
+  Future<bool> _dayAndNightInUse() async =>
+      _settingsService.timeBasedWallpaperEnabled &&
+      (await _wallpaperDayFile.exists() || await _wallpaperNightFile.exists());
+
   Future<void> _advanceDefault() async {
     final previous = _defaultIndex >= 0 ? _defaultAssets[_defaultIndex] : null;
     _defaultIndex = (_defaultIndex + 1) % _defaultAssets.length;
@@ -188,7 +194,8 @@ class WallpaperService extends ChangeNotifier with WidgetsBindingObserver {
     final stream = provider.resolve(ImageConfiguration.empty);
     late final ImageStreamListener listener;
     listener = ImageStreamListener(
-      (_, __) {
+      (image, __) {
+        image.dispose(); // this listener's own handle; the picture stays in the image cache
         if (!completer.isCompleted) completer.complete();
         stream.removeListener(listener);
       },
@@ -245,7 +252,9 @@ class WallpaperService extends ChangeNotifier with WidgetsBindingObserver {
       await _updateWallpaper(force: true);
       return;
     }
-    if (_slideshowDirectory == null) {
+    final dayAndNight = await _dayAndNightInUse();
+    if (generation != _restartGeneration) return;
+    if (_slideshowDirectory == null || dayAndNight) {
       await _updateWallpaper(force: true);
       return;
     }
@@ -418,7 +427,7 @@ class WallpaperService extends ChangeNotifier with WidgetsBindingObserver {
       await _wallpaperFile.delete();
     }
 
-    _settingsService.setGradientUuid(fLauncherGradient.uuid);
+    await _settingsService.setGradientUuid(fLauncherGradient.uuid);
     // An explicit gradient ends the built-in wallpaper rotation; without this the old picture stays on screen.
     await _restartSlideshow(advanceNow: false);
     notifyListeners();

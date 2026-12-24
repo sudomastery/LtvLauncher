@@ -152,7 +152,8 @@ class LauncherState extends ChangeNotifier
     }
     try {
       final update = context.read<UpdateService>();
-      if (update.bannerVisible) {
+      // Not while it is out of sight: Back must do something the user can see.
+      if (update.bannerVisible && !_minimalistHidden && !context.read<AppsService>().onboardingActive) {
         update.dismissForNow();
         return;
       }

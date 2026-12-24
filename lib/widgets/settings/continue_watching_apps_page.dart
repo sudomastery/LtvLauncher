@@ -291,6 +291,7 @@ class ContinueWatchingAppsPage extends StatelessWidget {
                   final count = watchNextService.programs.where((p) => p.packageName == pkg).length;
 
                   return RoundedSwitchListTile(
+                    key: ValueKey('active_$pkg'),
                     value: !isBlocked,
                     onChanged: (allowed) {
                       if (allowed) {
@@ -368,6 +369,7 @@ class ContinueWatchingAppsPage extends StatelessWidget {
                 final isBlocked = blockedPackages.contains(app.packageName);
 
                 return RoundedSwitchListTile(
+                  key: ValueKey('app_${app.packageName}'),
                   value: !isBlocked,
                   onChanged: (allowed) {
                     if (allowed) {

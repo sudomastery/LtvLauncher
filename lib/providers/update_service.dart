@@ -7,6 +7,7 @@
  * (at your option) any later version.
  */
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -51,6 +52,7 @@ class UpdateService extends ChangeNotifier {
 
   final DateTime Function() _now;
   bool _dismissedThisSession = false;
+  bool _closedDuringUpdate = false;
   UpdateStatus _status = UpdateStatus.idle;
   String _installedVersion = '';
   ReleaseInfo? _latest;
@@ -128,6 +130,8 @@ class UpdateService extends ChangeNotifier {
   /// Hides the banner until the launcher is started again (Back button).
   void dismissForNow() {
     _dismissedThisSession = true;
+    // Closing the banner does not stop an update that is under way; its failure is still worth showing.
+    _closedDuringUpdate = _status == UpdateStatus.downloading || _status == UpdateStatus.installing;
     notifyListeners();
   }
   String get installedVersion => _installedVersion;
@@ -136,6 +140,10 @@ class UpdateService extends ChangeNotifier {
   String? get error => _error;
 
   void _set(UpdateStatus status, {String? error}) {
+    if (status == UpdateStatus.error && _closedDuringUpdate) {
+      _closedDuringUpdate = false;
+      _dismissedThisSession = false;
+    }
     _status = status;
     _error = error;
     notifyListeners();
@@ -208,8 +216,10 @@ class UpdateService extends ChangeNotifier {
       await Directory(folder).create(recursive: true);
       final target = File('$folder/${release.apkName}');
       await _download(release.apkUrl, target, (p) {
+        // Hundreds of small pieces arrive; only a changed percentage is worth drawing.
+        final changed = (p * 100).round() != (_progress * 100).round();
         _progress = p;
-        notifyListeners();
+        if (changed) notifyListeners();
       });
 
       _set(UpdateStatus.installing);
@@ -270,6 +280,7 @@ class UpdateService extends ChangeNotifier {
   static String _readable(Object e) {
     if (e is SocketException) return 'No connection to GitHub (${e.message}).';
     if (e is HttpException) return e.message;
+    if (e is TimeoutException) return 'The connection stopped answering. Try again.';
     return e.toString();
   }
 
@@ -290,7 +301,7 @@ class UpdateService extends ChangeNotifier {
       if (response.statusCode != 200) {
         throw HttpException('GitHub answered ${response.statusCode}');
       }
-      return await response.transform(utf8.decoder).join();
+      return await response.transform(utf8.decoder).join().timeout(const Duration(seconds: 30));
     } finally {
       client.close();
     }
@@ -301,7 +312,7 @@ class UpdateService extends ChangeNotifier {
     try {
       final request = await client.getUrl(uri);
       request.headers.set(HttpHeaders.userAgentHeader, 'LTvLauncher-Enhanced');
-      final response = await request.close();
+      final response = await request.close().timeout(const Duration(seconds: 30));
       if (response.statusCode != 200) {
         throw HttpException('The download failed (${response.statusCode}).');
       }
@@ -309,7 +320,8 @@ class UpdateService extends ChangeNotifier {
       var received = 0;
       final sink = target.openWrite();
       try {
-        await for (final chunk in response) {
+        // Without the limit a dropped connection would leave the download hanging for good.
+        await for (final chunk in response.timeout(const Duration(seconds: 30))) {
           sink.add(chunk);
           received += chunk.length;
           if (total > 0) onProgress(received / total);
@@ -318,7 +330,7 @@ class UpdateService extends ChangeNotifier {
         await sink.close();
       }
     } finally {
-      client.close();
+      client.close(force: true); // also ends a transfer that was given up on
     }
   }
 }

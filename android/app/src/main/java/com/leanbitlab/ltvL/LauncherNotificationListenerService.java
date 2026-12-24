@@ -47,8 +47,27 @@ public class LauncherNotificationListenerService extends NotificationListenerSer
     }
 
     @Override
+    public void onListenerConnected() {
+        // Only from here on may the notifications be read; the call in onCreate can come too early.
+        instance = this;
+        notifyListeners();
+    }
+
+    @Override
+    public void onListenerDisconnected() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                requestRebind(new android.content.ComponentName(this, LauncherNotificationListenerService.class));
+            } catch (RuntimeException e) {
+                e.printStackTrace();
+            }
+        }
+    }
+
+    @Override
     public void onDestroy() {
         super.onDestroy();
+        hidePopup();
         if (instance == this) {
             instance = null;
         }
@@ -85,6 +104,22 @@ public class LauncherNotificationListenerService extends NotificationListenerSer
         return (int) (dp * getResources().getDisplayMetrics().density);
     }
 
+    private final Handler popupHandler = new Handler(Looper.getMainLooper());
+    private final Runnable hidePopup = this::hidePopup;
+    private android.view.View popup;
+
+    /** Main thread only. */
+    private void hidePopup() {
+        popupHandler.removeCallbacks(hidePopup);
+        if (popup == null) return;
+        try {
+            ((WindowManager) getSystemService(WINDOW_SERVICE)).removeView(popup);
+        } catch (Exception ignored) {
+            // Already gone.
+        }
+        popup = null;
+    }
+
     private void showNotificationPopup(StatusBarNotification sbn) {
         if (sbn == null || sbn.isOngoing()) {
             return;
@@ -93,6 +128,12 @@ public class LauncherNotificationListenerService extends NotificationListenerSer
         android.content.SharedPreferences prefs = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE);
         boolean enabled = prefs.getBoolean("flutter.system_notifications_popup", false);
         if (!enabled) {
+            return;
+        }
+
+        // Written by the notifications settings, one package per line.
+        String blocked = prefs.getString("flutter.blocked_notification_packages_lines", "");
+        if (java.util.Arrays.asList(blocked.split("\n")).contains(sbn.getPackageName())) {
             return;
         }
 
@@ -154,7 +195,7 @@ public class LauncherNotificationListenerService extends NotificationListenerSer
         final WindowManager windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         if (windowManager == null) return;
 
-        new Handler(Looper.getMainLooper()).post(new Runnable() {
+        popupHandler.post(new Runnable() {
             @Override
             public void run() {
                 try {
@@ -233,17 +274,10 @@ public class LauncherNotificationListenerService extends NotificationListenerSer
                     params.x = dpToPx(24);
                     params.y = dpToPx(24);
 
+                    hidePopup(); // one at a time: a new popup replaces the last one
                     windowManager.addView(container, params);
-
-                    new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-                        @Override
-                        public void run() {
-                            try {
-                                windowManager.removeView(container);
-                            } catch (Exception e) {
-                            }
-                        }
-                    }, 4000);
+                    popup = container;
+                    popupHandler.postDelayed(hidePopup, 4000);
 
                 } catch (Exception e) {
                     e.printStackTrace();

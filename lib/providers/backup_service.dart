@@ -58,7 +58,15 @@ class BackupService {
     final List<Directory> dirs = [];
 
     void addDir(Directory? dir) {
-      if (dir != null && paths.add(dir.path)) {
+      if (dir == null) return;
+      // /sdcard is a link to /storage/emulated/0: compare the real folders, or each file is listed twice.
+      String realPath;
+      try {
+        realPath = dir.resolveSymbolicLinksSync();
+      } catch (_) {
+        realPath = dir.path;
+      }
+      if (paths.add(realPath)) {
         dirs.add(dir);
       }
     }
@@ -116,6 +124,7 @@ class BackupService {
     final List<Directory> searchDirs = await getSearchDirectories();
     final List<BackupFileEntry> entries = [];
     final Set<String> seenPaths = {};
+    final Set<(String, int)> seenBackups = {}; // an export is saved twice, in the app folder and in Download
 
     for (final dir in searchDirs) {
       if (!await dir.exists()) continue;
@@ -127,6 +136,7 @@ class BackupService {
               try {
                 final lastModified = await entity.lastModified();
                 final size = await entity.length();
+                if (!seenBackups.add((name, size))) continue;
                 entries.add(BackupFileEntry(
                   file: entity,
                   name: name,

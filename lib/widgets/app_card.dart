@@ -84,6 +84,7 @@ class _AppCardState extends State<AppCard> with TickerProviderStateMixin {
   late FocusNode _focusNode;
 
   late Future<(AppImageType, ImageProvider)> _appImageLoadFuture;
+  Future<Uint8List>? _bannerFuture;
   late final AnimationController _animation = AnimationController(
     vsync: this,
     duration: const Duration(
@@ -184,8 +185,9 @@ class _AppCardState extends State<AppCard> with TickerProviderStateMixin {
   }
 
   void _onAppsServiceChanged() {
-    // Reload the app image when the AppsService notifies of changes
-    // (e.g., after setting a custom banner)
+    // The service notifies on every launch and move. Only reload the picture when this app's own picture
+    // was replaced (an update of the app, or another custom banner).
+    if (identical(_appsService!.getAppBanner(widget.application.packageName), _bannerFuture)) return;
     setState(() {
       _appImageLoadFuture = _loadAppBannerOrIcon(_appsService!);
     });
@@ -426,7 +428,7 @@ class _AppCardState extends State<AppCard> with TickerProviderStateMixin {
                                     if (animationEnabled) {
                                       _animation.repeat(reverse: true);
                                       return AnimatedBuilder(
-                                        animation: CurvedAnimation(parent: _animation, curve: Curves.easeInOut),
+                                        animation: _animation,
                                         builder: (context, child) {
                                           final opacity = 0.4 + (_animation.value * 0.6);
 
@@ -531,7 +533,9 @@ class _AppCardState extends State<AppCard> with TickerProviderStateMixin {
   Future<(AppImageType, ImageProvider)> _loadAppBannerOrIcon(AppsService service) async {
     Uint8List bytes = Uint8List(0);
 
-    bytes = await service.getAppBanner(widget.application.packageName);
+    final banner = service.getAppBanner(widget.application.packageName);
+    _bannerFuture = banner;
+    bytes = await banner;
     AppImageType type = AppImageType.Banner;
 
     if (bytes.isEmpty) {
@@ -539,7 +543,10 @@ class _AppCardState extends State<AppCard> with TickerProviderStateMixin {
       bytes = await service.getAppIcon(widget.application.packageName);
     }
 
-    return (type, MemoryImage(bytes));
+    // A custom banner can be a full size photo; a card is never wider than this.
+    return type == AppImageType.Banner
+        ? (type, ResizeImage(MemoryImage(bytes), width: 480, allowUpscaling: false) as ImageProvider)
+        : (type, MemoryImage(bytes) as ImageProvider);
   }
 
   Widget _appImage()
@@ -758,15 +765,13 @@ class _AppCardState extends State<AppCard> with TickerProviderStateMixin {
     } else if (key == null || AppCardKeys.validationKeys.contains(key)) {
       if (!_clicked) {
         setState(() => _clicked = true);
-        Future.delayed(const Duration(milliseconds: 150), () {
-          if (!mounted) return;
-          context.read<AppsService>().launchApp(widget.application);
-          // Reset after a short delay so it looks normal when user returns
-          Future.delayed(const Duration(milliseconds: 500), () {
-            if (mounted) {
-              setState(() => _clicked = false);
-            }
-          });
+        // The press animation plays while the app opens; it does not hold the app up.
+        context.read<AppsService>().launchApp(widget.application);
+        // Reset after a short delay so it looks normal when user returns
+        Future.delayed(const Duration(milliseconds: 650), () {
+          if (mounted) {
+            setState(() => _clicked = false);
+          }
         });
       }
       return KeyEventResult.handled;

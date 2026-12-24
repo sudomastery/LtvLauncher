@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flauncher/providers/notifications_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/widgets.dart';
 import 'package:mockito/mockito.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import '../mocks.mocks.dart';
@@ -318,5 +320,35 @@ void main() {
       expect(notificationsService.blockedPackages, isEmpty);
       expect(notificationsService.notifications.length, 3);
     });
+  });
+
+  test('coming back to the launcher updates both permissions', () async {
+    final service = NotificationsService(mockChannel);
+    while (!service.initialized) {
+      await Future.delayed(Duration.zero);
+    }
+    when(mockChannel.checkNotificationListenerPermission()).thenAnswer((_) async => true);
+    when(mockChannel.checkOverlayPermission()).thenAnswer((_) async => true);
+
+    service.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await Future.delayed(const Duration(milliseconds: 20));
+
+    expect(service.hasPermission, isTrue);
+    expect(service.hasOverlayPermission, isTrue);
+  });
+
+  test('blocking an app without notifications still tells the settings page, and the popup', () async {
+    final service = NotificationsService(mockChannel);
+    while (!service.initialized) {
+      await Future.delayed(Duration.zero);
+    }
+    var notified = 0;
+    service.addListener(() => notified++);
+    await service.blockPackage('com.example.quiet');
+    await service.blockPackage('com.example.loud');
+
+    expect(notified, greaterThanOrEqualTo(2));
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('blocked_notification_packages_lines'), 'com.example.quiet\ncom.example.loud');
   });
 }

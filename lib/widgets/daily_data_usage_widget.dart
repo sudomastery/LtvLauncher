@@ -3,8 +3,26 @@ import 'package:flauncher/providers/settings_service.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-class DailyDataUsageWidget extends StatelessWidget {
+class DailyDataUsageWidget extends StatefulWidget {
   const DailyDataUsageWidget({super.key});
+
+  @override
+  State<DailyDataUsageWidget> createState() => _DailyDataUsageWidgetState();
+}
+
+class _DailyDataUsageWidgetState extends State<DailyDataUsageWidget> {
+  Future<int>? _usage;
+  (String, int)? _usageFor;
+
+  /// Asks the TV again only when the period or today's usage changed, not each time the Wi-Fi signal does.
+  Future<int> _usageOf(NetworkService networkService, String period) {
+    final wanted = (period, networkService.dailyDataUsage);
+    if (_usage == null || _usageFor != wanted) {
+      _usageFor = wanted;
+      _usage = networkService.getDataUsageForPeriod(period);
+    }
+    return _usage!;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,7 +52,7 @@ class DailyDataUsageWidget extends StatelessWidget {
         }
 
         return FutureBuilder<int>(
-          future: networkService.getDataUsageForPeriod(period),
+          future: _usageOf(networkService, period),
           builder: (context, snapshot) {
             final usage = snapshot.data ?? networkService.dailyDataUsage;
             final usageString = _formatBytes(usage);

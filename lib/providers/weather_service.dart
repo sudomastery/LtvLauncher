@@ -18,17 +18,31 @@ class WeatherService extends ChangeNotifier with WidgetsBindingObserver {
 
   bool get _isTest => Platform.environment.containsKey('FLUTTER_TEST');
 
-  WeatherService(this._channel) {
+  /// Older reports are not shown: they would pass for the current weather when the weather app stopped sending.
+  static const maxAge = Duration(hours: 12);
+
+  final DateTime Function() _now;
+  bool _wasExpired = false;
+
+  WeatherService(this._channel, {DateTime Function()? now}) : _now = now ?? DateTime.now {
     if (!_isTest) {
       WidgetsBinding.instance.addObserver(this);
     }
     _init();
   }
 
-  WeatherData? get weatherData => _weatherData;
+  WeatherData? get weatherData => _expired ? null : _weatherData;
+
+  bool get _expired {
+    final timestamp = _weatherData?.timestamp;
+    if (timestamp == null || timestamp <= 0) return false;
+    final sent = DateTime.fromMillisecondsSinceEpoch(timestamp < 10000000000 ? timestamp * 1000 : timestamp);
+    return _now().difference(sent) > maxAge;
+  }
+
   bool get isBreezyInstalled => _isBreezyInstalled;
   bool get initialized => _initialized;
-  bool get hasWeather => _weatherData != null;
+  bool get hasWeather => weatherData != null;
 
   Future<void> _init() async {
     try {
@@ -88,11 +102,16 @@ class WeatherService extends ChangeNotifier with WidgetsBindingObserver {
 
   void _processWeatherJson(String jsonString) {
     if (jsonString == _lastJson && _weatherData != null) {
+      if (_expired != _wasExpired) {
+        _wasExpired = _expired;
+        notifyListeners();
+      }
       return;
     }
     try {
       _weatherData = WeatherData.fromJsonString(jsonString);
       _lastJson = jsonString;
+      _wasExpired = _expired;
       notifyListeners();
     } catch (e, stack) {
       developer.log("Failed to parse weather JSON", error: e, stackTrace: stack);

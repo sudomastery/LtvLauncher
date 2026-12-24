@@ -27,26 +27,30 @@ class UpdateBanner extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final version = update.latest?.version ?? '';
 
+    // Always there, so the remote has somewhere to go while the update downloads. The download goes on.
+    final close = _BannerButton(
+        key: const ValueKey('close'), label: localizations.updatesClose, accent: accent, autofocus: true, onPressed: update.dismissForNow);
     String text;
     List<Widget> actions;
     switch (update.status) {
       case UpdateStatus.downloading:
         text = "${localizations.updatesDownloading} ${(update.progress * 100).round()}%";
-        actions = const [];
+        actions = [close];
         break;
       case UpdateStatus.installing:
         text = localizations.updatesInstalling;
-        actions = const [];
+        actions = [close];
         break;
       case UpdateStatus.installed:
         text = localizations.updatesInstalled;
-        actions = [_BannerButton(label: localizations.updatesClose, accent: accent, onPressed: update.dismissForNow)];
+        actions = [close];
         break;
       case UpdateStatus.error:
         text = "${localizations.updatesFailed}: ${update.error ?? ''}";
         actions = [
-          _BannerButton(label: localizations.updatesRetry, accent: accent, primary: true, onPressed: update.downloadAndInstall),
-          _BannerButton(label: localizations.updatesClose, accent: accent, onPressed: update.dismissForNow),
+          _BannerButton(
+              label: localizations.updatesRetry, accent: accent, primary: true, autofocus: true, onPressed: update.downloadAndInstall),
+          close,
         ];
         break;
       default:
@@ -127,6 +131,7 @@ class _BannerButton extends StatefulWidget {
   final VoidCallback onPressed;
 
   const _BannerButton({
+    super.key,
     required this.label,
     required this.accent,
     required this.onPressed,

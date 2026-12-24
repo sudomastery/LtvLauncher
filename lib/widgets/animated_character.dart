@@ -46,10 +46,8 @@ class AnimatedCharacter extends StatelessWidget {
             : Tween<Offset>(begin: Offset.zero, end: const Offset(0, -0.5));
         
         return SlideTransition(
-          position: slideOffset.animate(CurvedAnimation(
-            parent: animation,
-            curve: Curves.easeOutCubic,
-          )),
+          // drive, not CurvedAnimation: that one adds a listener that is never removed, on every rebuild.
+          position: animation.drive(slideOffset.chain(CurveTween(curve: Curves.easeOutCubic))),
           child: FadeTransition(
             opacity: animation,
             child: child,
@@ -85,10 +83,17 @@ class AnimatedTimeDisplay extends StatelessWidget {
     this.textStyle,
   });
 
+  static final _rightToLeft = RegExp(r'[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]');
+
   @override
   Widget build(BuildContext context) {
+    // Arabic and Hebrew letters join and run the other way, so they cannot be laid out one by one.
+    if (_rightToLeft.hasMatch(displayText)) {
+      return Text(displayText, style: textStyle);
+    }
     return Row(
       mainAxisSize: MainAxisSize.min,
+      textDirection: TextDirection.ltr, // 12:30 reads the same in every language
       children: displayText.split('').map((char) {
         return AnimatedCharacter(
           character: char,

@@ -132,4 +132,10 @@ void main() {
       expect(textWidget.style?.fontSize, 32);
     });
   });
+
+  testWidgets('right-to-left dates stay in one piece', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: AnimatedTimeDisplay(displayText: '\u05D9\u05D5\u05DD 5')));
+    expect(find.text('\u05D9\u05D5\u05DD 5'), findsOneWidget);
+    expect(find.byType(AnimatedCharacter), findsNothing);
+  });
 }

@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flauncher/providers/wallpaper_service.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mockito/mockito.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -122,6 +123,28 @@ void main() {
     final firstVersion = service.version;
     await service.rescanSlideshow();
     expect(service.version, greaterThan(firstVersion));
+    service.dispose();
+  });
+
+  test("day and night pictures win over the slideshow, and hand back when switched off", () async {
+    when(settings.wallpaperSlideshowEnabled).thenReturn(true);
+    when(settings.timeBasedWallpaperEnabled).thenReturn(true);
+    await folder.create(recursive: true);
+    await File("${folder.path}/a.png").writeAsBytes(_png);
+    for (final name in ["wallpaper_day", "wallpaper_night"]) {
+      await File("${temp.path}/documents/$name").writeAsBytes(_png);
+    }
+    String? shown(WallpaperService service) =>
+        (((service.wallpaper as ResizeImage?)?.imageProvider) as FileImage?)?.file.path;
+
+    final service = WallpaperService(channel, settings);
+    await _waitFor(() => service.wallpaper != null);
+    expect(shown(service), contains("wallpaper_"));
+
+    when(settings.timeBasedWallpaperEnabled).thenReturn(false);
+    (verify(settings.addListener(captureAny)).captured.first as void Function())();
+    await _waitFor(() => shown(service)?.endsWith("a.png") ?? false);
+    expect(shown(service), endsWith("a.png"));
     service.dispose();
   });
 }

@@ -66,6 +66,12 @@ public class NetworkEventStreamHandler implements EventChannel.StreamHandler
 
     @Override
     public void onCancel(Object arguments) {
+        if (_phoneStateListener != null) {
+            TelephonyManager manager = (TelephonyManager) _context.getSystemService(Context.TELEPHONY_SERVICE);
+            //noinspection deprecation
+            if (manager != null) manager.listen(_phoneStateListener, PhoneStateListener.LISTEN_NONE);
+            _phoneStateListener = null;
+        }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 if (_networkCallback != null) {

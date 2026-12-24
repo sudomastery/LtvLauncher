@@ -57,6 +57,36 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
   // One tear-off for both register and clear: two tear-offs of a method are equal but not identical.
   late final void Function() _homeHandler = _onHomePressed;
 
+  /// True while no panel or dialog is open over the home screen. Asks the navigator, because
+  /// ModalRoute.of would rebuild the whole home screen each time a panel opens or closes.
+  bool get _nothingOnTop => !(Navigator.maybeOf(context)?.canPop() ?? false);
+
+  /// Around the rows of apps, to find the first card in [_focusFirstCard].
+  final FocusNode _contentNode = FocusNode(debugLabel: 'home content', canRequestFocus: false, skipTraversal: true);
+  bool _lastAllAppsOpen = false;
+
+  void _onLauncherStateChanged() {
+    if (_launcherState.allAppsOpen == _lastAllAppsOpen) return;
+    _lastAllAppsOpen = _launcherState.allAppsOpen;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _focusFirstCard());
+  }
+
+  /// Opening or closing the full apps view replaces every card. Focus would fall back to the top bar when
+  /// that was visited before, where Select can switch the HDMI input, so put it on the first card.
+  void _focusFirstCard() {
+    if (!mounted || !_nothingOnTop || _contentNode.hasFocus) return;
+    if (context.read<AppsService>().onboardingActive || context.read<UpdateService>().bannerVisible) return;
+    FocusNode? first;
+    for (final node in _contentNode.traversalDescendants) {
+      if (first == null ||
+          node.rect.top < first.rect.top ||
+          (node.rect.top == first.rect.top && node.rect.left < first.rect.left)) {
+        first = node;
+      }
+    }
+    first?.requestFocus();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -65,11 +95,12 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     _settings = context.read<SettingsService>();
     _launcherState = context.read<LauncherState>();
     _settings.addListener(_syncMinimalist);
+    _launcherState.addListener(_onLauncherStateChanged);
     FLauncherChannel().setHomePressedHandler(_homeHandler);
     // The controls only hide while nothing (a panel, a dialog) is open on top of the home screen,
     // and not while an app is being moved: hiding closes the full apps view and would drop the move.
     _launcherState.minimalistCanHide = () =>
-        mounted && (ModalRoute.of(context)?.isCurrent ?? true) && !_launcherState.reorderInProgress;
+        mounted && _nothingOnTop && !_launcherState.reorderInProgress;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _syncMinimalist(force: true);
@@ -83,6 +114,8 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     FocusManager.instance.removeEarlyKeyEventHandler(_onEarlyKey);
     _settings.removeListener(_syncMinimalist);
+    _launcherState.removeListener(_onLauncherStateChanged);
+    _contentNode.dispose();
     FLauncherChannel().clearHomePressedHandler(_homeHandler);
     _launcherState.minimalistCanHide = () => true;
     super.dispose();
@@ -114,8 +147,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
       // screen again, but only when nothing is open on top. A panel (settings with its folder
       // picker, an app's options over the full apps view) also leaves and returns, and still
       // needs what is underneath it.
-      final nothingOnTop = ModalRoute.of(context)?.isCurrent ?? true;
-      if (fromBackground && nothingOnTop && !_launcherState.reorderInProgress) {
+      if (fromBackground && _nothingOnTop && !_launcherState.reorderInProgress) {
         _launcherState.showHome();
         if (!_launcherState.launcherVisible) _launcherState.toggleLauncherVisibility(); // leave the clock view
         _hideMinimalistControls();
@@ -162,7 +194,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     if (!mounted) return KeyEventResult.ignored;
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
     if (!context.read<SettingsService>().minimalistMode) return KeyEventResult.ignored;
-    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return KeyEventResult.ignored;
+    if (!_nothingOnTop) return KeyEventResult.ignored;
 
     final launcher = context.read<LauncherState>();
     if (launcher.minimalistHidden) {
@@ -211,7 +243,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
                   Expanded(
                     child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                child: Consumer<AppsService>(
+                child: Focus(focusNode: _contentNode, canRequestFocus: false, skipTraversal: true, child: Consumer<AppsService>(
                   builder: (context, appsService, _) {
                     if (appsService.initialized) {
                       final showcaseFavorites = _showcaseFavorites(context, appsService);
@@ -227,21 +259,17 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
                                 order: settings.continueWatchingOrder,
                               ),
                               builder: (context, cwSettings, _) =>
-                                  SingleChildScrollView(
+                                  CustomScrollView(
                                     physics: const ClampingScrollPhysics(),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        _sections(
-                                            appsService.launcherSections,
-                                            continueWatchingActive:
-                                                cwSettings.show &&
-                                                hasContinuingPrograms,
-                                            continueWatchingOrder:
-                                                cwSettings.order),
-                                      ],
-                                    ),
+                                    // Cards just outside the screen are ready before the focus gets there.
+                                    cacheExtent: 300,
+                                    slivers: _sections(
+                                        appsService.launcherSections,
+                                        continueWatchingActive:
+                                            cwSettings.show &&
+                                            hasContinuingPrograms,
+                                        continueWatchingOrder:
+                                            cwSettings.order),
                                   ),
                             ),
                     );
@@ -250,7 +278,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
                       return _emptyState(context);
                     }
                   }
-                )
+                ))
               )
                   ),
                 ],
@@ -258,10 +286,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
             ))
           ),
           // A newer version is available: Update, Ignore or Never show updates.
-          Consumer2<UpdateService, LauncherState>(
-            builder: (_, update, launcher, __) =>
-                update.bannerVisible && !launcher.minimalistHidden ? const UpdateBanner() : const SizedBox.shrink(),
-          ),
+          const _UpdateBannerHost(),
           // First run (or "Choose favorite apps" in the settings): pick the apps for the home screen.
           Consumer<AppsService>(
             builder: (_, apps, __) => apps.initialized && apps.onboardingActive
@@ -316,7 +341,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     );
   }
 
-  Widget _sections(
+  List<Widget> _sections(
     List<LauncherSection> sections, {
     bool continueWatchingActive = false,
     int continueWatchingOrder = 0,
@@ -329,7 +354,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     for (var section in sections) {
       if (continueWatchingActive && !cwInserted && sectionIdx == continueWatchingOrder) {
         final bool isFirstSection = !firstCategoryFound;
-        children.add(ContinueWatchingRow(isFirstSection: isFirstSection));
+        children.add(SliverToBoxAdapter(child: ContinueWatchingRow(isFirstSection: isFirstSection)));
         cwInserted = true;
         firstCategoryFound = true;
       }
@@ -337,13 +362,12 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
       final Key sectionKey = Key(section.id.toString());
 
       if (section is LauncherSpacer) {
-        children.add(SizedBox(key: sectionKey, height: section.height.toDouble()));
+        children.add(SliverToBoxAdapter(key: sectionKey, child: SizedBox(height: section.height.toDouble())));
         sectionIdx++;
         continue;
       }
 
       Category category = section as Category;
-      Widget categoryWidget;
 
       // Pass isFirstSection only to the first category found
       bool isFirstSection = !firstCategoryFound;
@@ -351,38 +375,49 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
 
       switch (category.type) {
         case CategoryType.row:
-          categoryWidget = CategoryRow(
+          children.add(SliverToBoxAdapter(
               key: sectionKey,
-              category: category,
-              applications: category.applications,
-              isFirstSection: isFirstSection
-          );
+              child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: CategoryRow(
+                      category: category,
+                      applications: category.applications,
+                      isFirstSection: isFirstSection
+                  )
+              )
+          ));
           break;
         case CategoryType.grid:
-          categoryWidget = AppsGrid(
+          children.add(SliverPadding(
+              key: Key("title_${section.id}"),
+              padding: const EdgeInsets.only(top: 8),
+              sliver: SliverToBoxAdapter(
+                  child: AppsGridTitle(category: category, applications: category.applications)
+              )
+          ));
+          children.add(SliverPadding(
               key: sectionKey,
-              category: category,
-              applications: category.applications,
-              isFirstSection: isFirstSection
-          );
+              padding: const EdgeInsets.only(bottom: 8),
+              sliver: AppsGrid(
+                  category: category,
+                  applications: category.applications,
+                  isFirstSection: isFirstSection
+              )
+          ));
           break;
       }
 
-      children.add(Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: categoryWidget
-      ));
       sectionIdx++;
     }
 
     if (continueWatchingActive && !cwInserted) {
       final bool isFirstSection = !firstCategoryFound;
-      children.add(ContinueWatchingRow(isFirstSection: isFirstSection));
+      children.add(SliverToBoxAdapter(child: ContinueWatchingRow(isFirstSection: isFirstSection)));
       cwInserted = true;
       firstCategoryFound = true;
     }
 
-    return Column(children: children);
+    return children;
   }
 
   Widget _wallpaper(BuildContext context, WallpaperService wallpaperService, {bool showcase = false, bool bare = false}) {
@@ -453,6 +488,22 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
         ],
       ),
     );
+  }
+}
+
+/// Shows the update banner only while the home screen itself is in use. The banner takes the remote, so it
+/// waits behind a panel, a dialog, the first-run app picker and hidden minimalist controls.
+class _UpdateBannerHost extends StatelessWidget {
+  const _UpdateBannerHost();
+
+  @override
+  Widget build(BuildContext context) {
+    final offered = context.select<UpdateService, bool>((update) => update.bannerVisible);
+    if (!offered) return const SizedBox.shrink();
+    final hidden = context.select<LauncherState, bool>((state) => state.minimalistHidden);
+    final choosingApps = context.select<AppsService, bool>((apps) => apps.onboardingActive);
+    final onTop = ModalRoute.of(context)?.isCurrent ?? true;
+    return onTop && !hidden && !choosingApps ? const UpdateBanner() : const SizedBox.shrink();
   }
 }
 

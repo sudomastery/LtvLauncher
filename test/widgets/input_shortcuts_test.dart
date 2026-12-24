@@ -69,4 +69,10 @@ void main() {
     await _pump(tester, [tuner]);
     expect(find.byIcon(Icons.settings_input_hdmi), findsNothing);
   });
+
+  testWidgets("a custom name with a number in it stays a name", (tester) async {
+    await _pump(tester, [TvInput(id: 'hdmi1', label: 'PS5', type: TvInputType.hdmi), hdmi2]);
+    expect(find.text("PS5"), findsOneWidget);
+    expect(find.text("2"), findsOneWidget);
+  });
 }

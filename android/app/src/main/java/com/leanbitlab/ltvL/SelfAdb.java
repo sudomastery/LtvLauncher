@@ -1,8 +1,11 @@
 package com.leanbitlab.ltvL;
 
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.os.SystemClock;
+import android.provider.Settings;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -106,20 +109,49 @@ final class SelfAdb {
         return out;
     }
 
+    /** Apps that work in the background for the person using the TV: accessibility services and the keyboard. */
+    static Set<String> helperPackages(Context context) {
+        Set<String> out = new HashSet<>();
+        String services = Settings.Secure.getString(context.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        String keyboard = Settings.Secure.getString(context.getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+        for (String names : new String[]{services, keyboard}) {
+            if (names == null) continue;
+            for (String name : names.split(":")) {
+                ComponentName component = ComponentName.unflattenFromString(name);
+                if (component != null) out.add(component.getPackageName());
+            }
+        }
+        return out;
+    }
+
     /** "com.foo.bar:service" -> "com.foo.bar". */
     static String packageOfProcess(String processName) {
         int colon = processName.indexOf(':');
         return colon < 0 ? processName : processName.substring(0, colon);
     }
 
+    /** How long the TV's debugging service may take to answer the connection. */
+    private static final int CONNECT_TIMEOUT_MS = 3000;
+    /** Long enough to answer the "Allow debugging?" prompt, without waiting forever when nobody does. */
+    private static final int ANSWER_TIMEOUT_MS = 60_000;
+    /** Installing on a slow TV can stay silent for minutes. */
+    private static final int INSTALL_TIMEOUT_MS = 300_000;
+    /** The launcher opens the chosen app after 10 seconds; closing apps after that could close what is in use. */
+    private static final long CLOSE_ALL_LIMIT_MS = 10_000;
+
     private static Dadb connect(Context context) throws Exception {
+        return connect(context, ANSWER_TIMEOUT_MS);
+    }
+
+    // Synchronized: two calls at once must not both create the key.
+    private static synchronized Dadb connect(Context context, int answerTimeoutMs) throws Exception {
         File dir = context.getFilesDir();
         File privateKey = new File(dir, "adbkey");
         File publicKey = new File(dir, "adbkey.pub");
         if (!privateKey.exists() || !publicKey.exists()) {
             AdbKeyPair.generate(privateKey, publicKey);
         }
-        return Dadb.create(HOST, PORT, AdbKeyPair.read(privateKey, publicKey));
+        return Dadb.create(HOST, PORT, AdbKeyPair.read(privateKey, publicKey), CONNECT_TIMEOUT_MS, answerTimeoutMs);
     }
 
     /** Force stops one app (the equivalent of "adb shell am force-stop"). */
@@ -149,19 +181,26 @@ final class SelfAdb {
         Map<String, Object> out = new HashMap<>();
         List<String> closed = new ArrayList<>();
         out.put("closed", closed);
+        final long deadline = SystemClock.elapsedRealtime() + CLOSE_ALL_LIMIT_MS;
         try (Dadb dadb = connect(context)) {
             Set<String> launchable = launchablePackages(context);
+            Set<String> helpers = helperPackages(context);
             AdbShellResponse running = dadb.shell("ps -A -o NAME");
             Set<String> targets = new HashSet<>();
             for (String line : running.getOutput().split("\n")) {
                 String name = line.trim();
                 if (name.isEmpty()) continue;
                 String pkg = packageOfProcess(name);
-                if (!pkg.equals(keepPackage) && launchable.contains(pkg) && !isProtected(context, pkg)) {
+                if (!pkg.equals(keepPackage) && launchable.contains(pkg) && !helpers.contains(pkg) && !isProtected(context, pkg)) {
                     targets.add(pkg);
                 }
             }
             for (String pkg : targets) {
+                if (SystemClock.elapsedRealtime() > deadline) {
+                    out.put("ok", false);
+                    out.put("message", "Closing the other apps took too long.");
+                    return out;
+                }
                 AdbShellResponse response = dadb.shell("am force-stop " + pkg);
                 if (response.getExitCode() == 0) closed.add(pkg);
             }
@@ -218,7 +257,7 @@ final class SelfAdb {
                 out.put("message", "The downloaded update does not match its checksum.");
                 return out;
             }
-            try (Dadb dadb = connect(context)) {
+            try (Dadb dadb = connect(context, INSTALL_TIMEOUT_MS)) {
                 // Streamed, because the system may not read an APK from this app's external files folder.
                 // Throws when the package manager refuses the APK.
                 dadb.install(apk, "-r");

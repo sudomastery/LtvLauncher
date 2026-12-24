@@ -1,5 +1,6 @@
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/providers/backup_service.dart';
+import 'package:flauncher/providers/notifications_service.dart';
 import 'package:flauncher/providers/settings_service.dart';
 import 'package:flauncher/widgets/settings/focusable_settings_tile.dart';
 import 'package:flutter/material.dart';
@@ -121,7 +122,10 @@ class BackupRestorePage extends StatelessWidget {
         "${dateTime.hour.toString().padLeft(2, '0')}:${dateTime.minute.toString().padLeft(2, '0')}";
   }
 
+  // [context] is the page's in both methods below. The dialogs close before the import is done, so their own
+  // contexts cannot be used to show the result.
   Future<void> _confirmImport(BuildContext context, AppLocalizations localizations) async {
+    final backupFiles = context.read<BackupService>().getBackupFiles();
     showDialog(
       context: context,
       builder: (dialogContext) {
@@ -131,8 +135,8 @@ class BackupRestorePage extends StatelessWidget {
             width: 400,
             constraints: const BoxConstraints(maxHeight: 300),
             child: FutureBuilder<List<BackupFileEntry>>(
-              future: context.read<BackupService>().getBackupFiles(),
-              builder: (context, snapshot) {
+              future: backupFiles,
+              builder: (_, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const SizedBox(
                     height: 100,
@@ -165,7 +169,7 @@ class BackupRestorePage extends StatelessWidget {
                   shrinkWrap: true,
                   cacheExtent: 1000,
                   itemCount: entries.length,
-                  itemBuilder: (context, index) {
+                  itemBuilder: (_, index) {
                     final entry = entries[index];
                     return FocusableSettingsTile(
                       leading: const Icon(Icons.settings_backup_restore),
@@ -212,6 +216,7 @@ class BackupRestorePage extends StatelessWidget {
     final backupService = context.read<BackupService>();
     final settingsService = context.read<SettingsService>();
     final appsService = context.read<AppsService>();
+    final notificationsService = context.read<NotificationsService>();
 
     showDialog(
       context: context,
@@ -229,6 +234,7 @@ class BackupRestorePage extends StatelessWidget {
               try {
                 await backupService.importBackup(entry.file, settingsService);
                 settingsService.reload();
+                notificationsService.reload();
                 await appsService.refreshState();
                 if (context.mounted) {
                   showDialog(

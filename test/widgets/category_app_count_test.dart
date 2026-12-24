@@ -94,7 +94,7 @@ void main() {
 
       await tester.pumpWidget(
         _buildTestWidget(
-          AppsGrid(
+          AppsGridTitle(
             category: testCategory,
             applications: const [],
           ),
@@ -113,7 +113,7 @@ void main() {
 
       await tester.pumpWidget(
         _buildTestWidget(
-          AppsGrid(
+          AppsGridTitle(
             category: testCategory,
             applications: const [],
           ),

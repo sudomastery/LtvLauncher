@@ -20,6 +20,11 @@ cd "$(dirname "$0")/.."
 [ -z "$(git status --porcelain)" ] || { echo "The working tree is not clean; commit or stash first." >&2; exit 1; }
 git rev-parse "$TAG" >/dev/null 2>&1 && { echo "Tag $TAG already exists." >&2; exit 1; }
 
+# The release is tagged on exactly the commit that is built, so GitHub must have it.
+COMMIT="$(git rev-parse HEAD)"
+git fetch --quiet origin
+[ -n "$(git branch -r --contains "$COMMIT")" ] || { echo "Push the current commit first." >&2; exit 1; }
+
 set -a; . "$ENV_FILE"; set +a
 
 echo "== packages and generated files"
@@ -36,8 +41,8 @@ trap 'kill "$TESTS" 2>/dev/null || true' EXIT
 
 BUILD=$((10000 + $(git rev-list --count HEAD)))
 echo "== building $VERSION ($BUILD)"
-flutter build apk --no-pub --release --split-per-abi --target-platform android-arm,android-arm64 --build-name "$VERSION" --build-number "$BUILD"
-flutter build apk --no-pub --release --target-platform android-arm,android-arm64 --build-name "$VERSION" --build-number "$BUILD"
+flutter build apk --no-pub --release --split-debug-info="build/symbols/$VERSION" --split-per-abi --target-platform android-arm,android-arm64 --build-name "$VERSION" --build-number "$BUILD"
+flutter build apk --no-pub --release --split-debug-info="build/symbols/$VERSION" --target-platform android-arm,android-arm64 --build-name "$VERSION" --build-number "$BUILD"
 
 wait "$TESTS" || { tail -40 "$TEST_LOG"; echo "Tests failed; nothing was published." >&2; exit 1; }
 trap - EXIT
@@ -51,5 +56,5 @@ cp build/app/outputs/flutter-apk/app-release.apk dist/LTvLauncher-Enhanced-unive
 ls -la dist
 
 echo "== publishing $TAG"
-gh release create "$TAG" dist/* --repo "${RELEASE_REPO:-sudomastery/LtvLauncher}" --title "LTvLauncher Enhanced $VERSION" --generate-notes --target "$(git rev-parse --abbrev-ref HEAD)"
+gh release create "$TAG" dist/* --repo "${RELEASE_REPO:-sudomastery/LtvLauncher}" --title "LTvLauncher Enhanced $VERSION" --generate-notes --target "$COMMIT"
 echo "Published. Installed launchers will offer it within a day, or right away via Settings, Updates."

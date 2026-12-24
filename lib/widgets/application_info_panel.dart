@@ -292,7 +292,12 @@ class _ApplicationInfoPanelState extends State<ApplicationInfoPanel>
                              onPressed: () async {
                                try {
                                  final picker = ImagePicker();
-                                 final pickedFile = await picker.pickImage(source: ImageSource.gallery);
+                                 final pickedFile = await picker.pickImage(
+                                   source: ImageSource.gallery,
+                                   // More than a card ever shows; keeps a photo from filling the memory.
+                                   maxWidth: 640,
+                                   maxHeight: 360,
+                                 );
                                  if (pickedFile != null) {
                                    final docDir = await getApplicationDocumentsDirectory();
                                    // Sanitize package name for filename

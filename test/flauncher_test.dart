@@ -35,6 +35,7 @@ import 'package:flauncher/widgets/application_info_panel.dart';
 import 'package:flauncher/widgets/apps_grid.dart';
 import 'package:flauncher/widgets/category_row.dart';
 import 'package:flauncher/widgets/onboarding_page.dart';
+import 'package:flauncher/widgets/update_banner.dart';
 import 'package:flauncher/widgets/app_card.dart';
 import 'package:flauncher/widgets/focus_aware_app_bar.dart';
 import 'package:flauncher/widgets/settings/settings_panel_page.dart';
@@ -856,6 +857,82 @@ void main() {
     expect(state.reorderInProgress, isTrue);
   });
 
+  testWidgets("Showcase: the focus lands on the first card, not the top bar, when all apps open or close", (tester) async {
+    final appsService = mkAppService();
+    final favorites = fakeCategory(name: "Favorites", order: 0, type: CategoryType.row);
+    final applications = fakeCategory(name: "Applications", order: 1);
+    favorites.applications.add(fakeApp(packageName: "me.efesser.fav", name: "Fav", version: "1.0.0"));
+    applications.applications.add(fakeApp(packageName: "me.efesser.other", name: "Other", version: "1.0.0"));
+    when(appsService.launcherSections).thenReturn([favorites, applications]);
+    await _pumpWidgetWithProviders(tester, mkWallpaperService(), appsService, mkSettingsService(showcase: true));
+
+    // Visit the top bar first, so the focus has somewhere wrong to fall back to.
+    getSettingsFocusNode(tester)!.requestFocus();
+    await tester.pumpAndSettle();
+    getFocusNodeForApp(tester, "me.efesser.fav")!.requestFocus();
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(find.byType(AppsGrid), findsOneWidget);
+    expect(isAppCardFocused(tester, "me.efesser.fav"), isTrue);
+
+    final context = tester.element(find.byType(FLauncher));
+    context.read<LauncherState>().handleBackNavigation(context);
+    await tester.pumpAndSettle();
+    expect(isAppCardFocused(tester, "me.efesser.fav"), isTrue);
+  });
+
+  testWidgets("All apps builds only the cards near the screen, and the remote still reaches the last one", (tester) async {
+    final appsService = mkAppService();
+    final applications = fakeCategory(name: "Applications", order: 0);
+    for (var i = 0; i < 120; i++) {
+      applications.applications.add(fakeApp(packageName: "app.$i", name: "App $i", version: "1.0.0"));
+    }
+    when(appsService.launcherSections).thenReturn([applications]);
+    await _pumpWidgetWith(tester, appsService);
+    expect(find.byType(AppCard).evaluate().length, lessThan(60));
+
+    // As fast as a held key repeats, with the frames in between that let the scrolling move along.
+    Future<void> holdFor90ms() async {
+      for (var frame = 0; frame < 6; frame++) {
+        await tester.pump(const Duration(milliseconds: 15));
+      }
+    }
+
+    for (var i = 0; i < 19; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await holdFor90ms();
+    }
+    await tester.pumpAndSettle();
+    expect(isAppCardFocused(tester, "app.114"), isTrue);
+
+    for (var i = 0; i < 19; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await holdFor90ms();
+    }
+    await tester.pumpAndSettle();
+    expect(isAppCardFocused(tester, "app.0"), isTrue);
+  });
+
+  testWidgets("The update banner waits until a panel over the home screen is closed", (tester) async {
+    final update = _OfferedUpdate();
+    final appsService = mkAppService();
+    when(appsService.launcherSections).thenReturn([]);
+    await _pumpWidgetWithProviders(tester, mkWallpaperService(), appsService, mkSettingsService(), updateService: update);
+    final context = tester.element(find.byType(FLauncher));
+    showDialog(context: context, builder: (_) => const Text("panel"));
+    await tester.pumpAndSettle();
+
+    update.offer();
+    await tester.pumpAndSettle();
+    expect(find.byType(UpdateBanner), findsNothing);
+
+    Navigator.of(context).pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(UpdateBanner), findsOneWidget);
+  });
+
   testWidgets("Showcase falls back to the full view when Favorites is empty", (tester) async {
     final appsService = mkAppService();
     final favorites = fakeCategory(name: "Favorites", order: 0, type: CategoryType.row);
@@ -931,6 +1008,19 @@ void main() {
     await tester.pump();
     expect(state.allAppsOpen, isTrue);
   });
+}
+
+class _OfferedUpdate extends UpdateService {
+  _OfferedUpdate() : super(MockFLauncherChannel());
+  bool _offered = false;
+
+  @override
+  bool get bannerVisible => _offered;
+
+  void offer() {
+    _offered = true;
+    notifyListeners();
+  }
 }
 
 SettingsService mkSettingsService({bool showcase = false, bool minimalist = false}) {
@@ -1025,8 +1115,9 @@ Future<void> _pumpWidgetWithProviders(
   WidgetTester tester,
   WallpaperService wallpaperService,
   AppsService appsService,
-  SettingsService settingsService,
-) async {
+  SettingsService settingsService, {
+  UpdateService? updateService,
+}) async {
   tester.view.physicalSize = const Size(1920, 1080);
   tester.view.devicePixelRatio = 1.0;
   await tester.pumpWidget(
@@ -1040,7 +1131,7 @@ Future<void> _pumpWidgetWithProviders(
         ChangeNotifierProvider<WatchNextService>.value(value: mkWatchNextService()),
         ChangeNotifierProvider<WeatherService>.value(value: mkWeatherService()),
         ChangeNotifierProvider(create: (_) => LauncherState()),
-        ChangeNotifierProvider<UpdateService>.value(value: UpdateService(MockFLauncherChannel())),
+        ChangeNotifierProvider<UpdateService>.value(value: updateService ?? UpdateService(MockFLauncherChannel())),
         ChangeNotifierProvider(create: (_) => NetworkService(FLauncherChannel())),
       ],
       builder: (_, __) => MaterialApp(

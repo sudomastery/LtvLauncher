@@ -7,6 +7,7 @@
  * (at your option) any later version.
  */
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flauncher/l10n/app_localizations.dart';
@@ -22,7 +23,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../mocks.mocks.dart';
 
-Future<(UpdateService, SettingsService, MockFLauncherChannel)> _pump(WidgetTester tester, {String installed = '2026.10.27'}) async {
+Future<(UpdateService, SettingsService, MockFLauncherChannel)> _pump(WidgetTester tester,
+    {String installed = '2026.10.27', HttpDownload? download}) async {
   SharedPreferences.setMockInitialValues({});
   final settings = SettingsService(await SharedPreferences.getInstance());
   final channel = MockFLauncherChannel();
@@ -32,6 +34,7 @@ Future<(UpdateService, SettingsService, MockFLauncherChannel)> _pump(WidgetTeste
     channel,
     settings: settings,
     currentVersion: () async => installed,
+    download: download,
     get: (uri) async => uri.path.endsWith('.sha256')
         ? 'a' * 64
         : jsonEncode({
@@ -112,5 +115,31 @@ void main() {
 
     expect(update.status, anyOf(UpdateStatus.downloading, UpdateStatus.installing, UpdateStatus.installed, UpdateStatus.error));
     expect(find.text('Ignore'), findsNothing); // the choices give way to the progress
+  });
+
+  testWidgets('The remote has a Close button to go to during the download, and a failure brings the banner back',
+      (tester) async {
+    final download = Completer<void>();
+    final (update, _, _) = await _pump(tester, download: (_, __, ___) => download.future);
+
+    await tester.runAsync(() async {
+      unawaited(update.downloadAndInstall());
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pump();
+    expect(update.status, UpdateStatus.downloading);
+    expect(find.text('Close'), findsOneWidget);
+
+    await tester.tap(find.text('Close'));
+    await tester.pump();
+    expect(update.bannerVisible, isFalse);
+
+    await tester.runAsync(() async {
+      download.completeError(TimeoutException('stalled'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pump();
+    expect(update.status, UpdateStatus.error);
+    expect(update.bannerVisible, isTrue);
   });
 }

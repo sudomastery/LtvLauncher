@@ -196,7 +196,7 @@ class _AppChoiceState extends State<_AppChoice> {
                         builder: (context, snapshot) {
                           final bytes = snapshot.data;
                           if (bytes == null || bytes.isEmpty) return const SizedBox.shrink();
-                          return Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true);
+                          return Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true, cacheWidth: 480);
                         },
                       ),
                     ),

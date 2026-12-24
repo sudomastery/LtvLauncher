@@ -43,6 +43,7 @@ class NotificationsService extends ChangeNotifier with WidgetsBindingObserver {
   bool _initialized = false;
   StreamSubscription? _subscription;
   int _callCount = 0;
+  int _overlayCallCount = 0; // its own counter: both checks run together when the launcher comes back
   SharedPreferences? _prefs;
 
   NotificationsService(this._channel) {
@@ -66,37 +67,41 @@ class NotificationsService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _init() async {
-    final localCallCount = ++_callCount;
     _prefs = await SharedPreferences.getInstance();
-    if (localCallCount != _callCount) return;
+    _loadSettings();
+    await checkPermission();
+    await checkOverlayPermission();
+    _initialized = true;
+    notifyListeners();
+  }
 
+  void _loadSettings() {
     _systemPopupEnabled = _prefs?.getBool('system_notifications_popup') ?? false;
     _hidePersistentNotifications = _prefs?.getBool('hide_persistent_notifications') ?? false;
-    final blockedList = _prefs?.getStringList('blocked_notification_packages') ?? [];
-    _blockedPackages = blockedList.toSet();
-
-    final bool allowed = await _channel.checkNotificationListenerPermission();
-    if (localCallCount != _callCount) return;
-
-    _hasPermission = allowed;
-
-    final bool overlayAllowed = await _channel.checkOverlayPermission();
-    if (localCallCount != _callCount) return;
-
-    _hasOverlayPermission = overlayAllowed;
-
-    if (_hasPermission) {
-      final List<Map<dynamic, dynamic>> list = await _channel.getActiveNotifications();
-      if (localCallCount != _callCount) return;
-
-      _updateNotificationCounts(list);
-
-      _subscription = _channel.addNotificationsChangedListener((eventList) {
-        _updateNotificationCounts(eventList);
-      });
+    _blockedPackages = (_prefs?.getStringList(_blockedKey) ?? []).toSet();
+    // Installs from before the popup knew about blocked apps do not have the second copy yet.
+    if ((_prefs?.getString(_blockedLinesKey) ?? '') != _blockedPackages.join('\n')) {
+      _prefs?.setString(_blockedLinesKey, _blockedPackages.join('\n'));
     }
+  }
 
-    _initialized = true;
+  /// Reads the settings again, after a backup was restored.
+  void reload() {
+    _loadSettings();
+    _processNotifications();
+    notifyListeners();
+  }
+
+  static const _blockedKey = 'blocked_notification_packages';
+
+  /// The same list, one package per line, for LauncherNotificationListenerService.java (the popup).
+  static const _blockedLinesKey = 'blocked_notification_packages_lines';
+
+  Future<void> _saveBlocked() async {
+    await _prefs?.setStringList(_blockedKey, _blockedPackages.toList());
+    await _prefs?.setString(_blockedLinesKey, _blockedPackages.join('\n'));
+    _processNotifications();
+    // Also when no notification was affected: the settings page shows the list itself.
     notifyListeners();
   }
 
@@ -216,6 +221,7 @@ class NotificationsService extends ChangeNotifier with WidgetsBindingObserver {
     _hidePersistentNotifications = hide;
     await _prefs?.setBool('hide_persistent_notifications', hide);
     _processNotifications();
+    notifyListeners();
   }
 
   Future<void> toggleBlockPackage(String packageName) async {
@@ -224,31 +230,27 @@ class NotificationsService extends ChangeNotifier with WidgetsBindingObserver {
     } else {
       _blockedPackages.add(packageName);
     }
-    await _prefs?.setStringList('blocked_notification_packages', _blockedPackages.toList());
-    _processNotifications();
+    await _saveBlocked();
   }
 
   Future<void> blockPackage(String packageName) async {
     if (!_blockedPackages.contains(packageName)) {
       _blockedPackages.add(packageName);
-      await _prefs?.setStringList('blocked_notification_packages', _blockedPackages.toList());
-      _processNotifications();
+      await _saveBlocked();
     }
   }
 
   Future<void> unblockPackage(String packageName) async {
     if (_blockedPackages.contains(packageName)) {
       _blockedPackages.remove(packageName);
-      await _prefs?.setStringList('blocked_notification_packages', _blockedPackages.toList());
-      _processNotifications();
+      await _saveBlocked();
     }
   }
 
   Future<void> unblockAllPackages() async {
     if (_blockedPackages.isNotEmpty) {
       _blockedPackages.clear();
-      await _prefs?.setStringList('blocked_notification_packages', []);
-      _processNotifications();
+      await _saveBlocked();
     }
   }
 
@@ -261,9 +263,9 @@ class NotificationsService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> checkOverlayPermission() async {
-    final localCallCount = ++_callCount;
+    final localCallCount = ++_overlayCallCount;
     final bool allowed = await _channel.checkOverlayPermission();
-    if (localCallCount != _callCount) return;
+    if (localCallCount != _overlayCallCount) return;
 
     if (_hasOverlayPermission != allowed) {
       _hasOverlayPermission = allowed;

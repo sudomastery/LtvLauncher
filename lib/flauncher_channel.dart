@@ -60,6 +60,17 @@ class FLauncherChannel {
     }
   }
 
+  /// The packages out of [packageNames] that are on the TV, including switched off ones. Null when the TV
+  /// could not say, so callers do not mistake a failure for "uninstalled".
+  Future<Set<String>?> getInstalledPackages(List<String> packageNames) async {
+    try {
+      final installed = await _methodChannel.invokeListMethod<String>("getInstalledPackages", packageNames);
+      return installed?.toSet();
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<Uint8List> getApplicationBanner(String packageName) async {
     try {
       final Uint8List? bytes = await _methodChannel.invokeMethod("getApplicationBanner", packageName);
@@ -196,14 +207,6 @@ class FLauncherChannel {
 
   Future<void> openDefaultLauncherSettings() async =>
       await _methodChannel.invokeMethod("openDefaultLauncherSettings");
-
-  Future<void> playClickSound() async {
-    try {
-      await _methodChannel.invokeMethod("playClickSound");
-    } catch (_) {
-      // Ignore error in non-Android or test environments
-    }
-  }
 
   Future<void> startAmbientMode() async => await _methodChannel.invokeMethod("startAmbientMode");
 

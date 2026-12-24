@@ -32,6 +32,9 @@ void main() {
   }
   ''';
 
+  // Shortly after the timestamp in the report above.
+  final reportTime = DateTime.fromMillisecondsSinceEpoch(1690000000 * 1000).add(const Duration(minutes: 10));
+
   setUp(() {
     mockChannel = MockFLauncherChannel();
     weatherStreamController = StreamController<dynamic>.broadcast();
@@ -51,7 +54,7 @@ void main() {
 
   group('WeatherService', () {
     test('initializes with cached data and Breezy installed status', () async {
-      weatherService = WeatherService(mockChannel);
+      weatherService = WeatherService(mockChannel, now: () => reportTime);
       while (!weatherService.initialized) {
         await Future.delayed(Duration.zero);
       }
@@ -66,7 +69,7 @@ void main() {
     });
 
     test('updates weather data when stream emits new json', () async {
-      weatherService = WeatherService(mockChannel);
+      weatherService = WeatherService(mockChannel, now: () => reportTime);
       while (!weatherService.initialized) {
         await Future.delayed(Duration.zero);
       }
@@ -96,7 +99,7 @@ void main() {
     });
 
     test('openBreezyWeather calls channel method', () async {
-      weatherService = WeatherService(mockChannel);
+      weatherService = WeatherService(mockChannel, now: () => reportTime);
       while (!weatherService.initialized) {
         await Future.delayed(Duration.zero);
       }
@@ -107,7 +110,7 @@ void main() {
     });
 
     test('deduplicates identical weather json without notifying listeners', () async {
-      weatherService = WeatherService(mockChannel);
+      weatherService = WeatherService(mockChannel, now: () => reportTime);
       while (!weatherService.initialized) {
         await Future.delayed(Duration.zero);
       }
@@ -125,7 +128,7 @@ void main() {
     });
 
     test('refreshes weather on app lifecycle resumed', () async {
-      weatherService = WeatherService(mockChannel);
+      weatherService = WeatherService(mockChannel, now: () => reportTime);
       while (!weatherService.initialized) {
         await Future.delayed(Duration.zero);
       }
@@ -147,5 +150,13 @@ void main() {
       expect(weatherService.weatherData?.location, "Hamburg");
       expect(weatherService.weatherData?.currentTemp, 15);
     });
+  });
+
+  test('a report from yesterday is not shown as the current weather', () async {
+    weatherService = WeatherService(mockChannel, now: () => reportTime.add(const Duration(days: 1)));
+    while (!weatherService.initialized) {
+      await Future.delayed(Duration.zero);
+    }
+    expect(weatherService.hasWeather, isFalse);
   });
 }

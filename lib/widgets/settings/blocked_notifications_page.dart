@@ -110,6 +110,7 @@ class BlockedNotificationsPage extends StatelessWidget {
                     )
                   else ...[
                     ...blockedApps.map((app) => FocusableSettingsTile(
+                          key: ValueKey('blocked_${app.packageName}'),
                           leading: FutureBuilder<dynamic>(
                             future: appsService.getAppIcon(app.packageName),
                             builder: (context, snapshot) {
@@ -164,6 +165,7 @@ class BlockedNotificationsPage extends StatelessWidget {
                           onPressed: () => notificationsService.unblockPackage(app.packageName),
                         )),
                     ...unknownBlockedPkg.map((pkg) => FocusableSettingsTile(
+                          key: ValueKey('blocked_$pkg'),
                           leading: const Icon(Icons.android, size: 32),
                           title: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -242,6 +244,8 @@ class BlockedNotificationsPage extends StatelessWidget {
                     final isBlocked = blockedPackages.contains(app.packageName);
 
                     return RoundedSwitchListTile(
+                      // Keeps the focus on this app when the list above it grows or shrinks.
+                      key: ValueKey('app_${app.packageName}'),
                       value: !isBlocked,
                       onChanged: (allowed) {
                         if (allowed) {

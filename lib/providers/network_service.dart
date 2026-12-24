@@ -103,6 +103,10 @@ class NetworkService extends ChangeNotifier with WidgetsBindingObserver
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       refreshPermissionAndUsage();
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      // Nobody sees the number while an app is in front.
+      _usageTimer?.cancel();
+      _usageTimer = null;
     }
   }
 
@@ -146,7 +150,7 @@ class NetworkService extends ChangeNotifier with WidgetsBindingObserver
      int usage = await _channel.getDailyDataUsage();
      if (localCallCount != _usageCallCount) return;
 
-     if (usage != -1) {
+     if (usage != -1 && usage != _dailyDataUsage) {
        _dailyDataUsage = usage;
        notifyListeners();
      }
@@ -233,7 +237,6 @@ class NetworkService extends ChangeNotifier with WidgetsBindingObserver
         if (typeIndex != null) {
           _cellularNetworkType = _getCellularNetworkType(typeIndex);
         }
-        notifyListeners();
         break;
     }
 
