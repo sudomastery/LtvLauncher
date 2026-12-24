@@ -52,7 +52,19 @@ class _SettingsState extends ChangeNotifier
   LauncherSection? _section;
   LauncherSectionType _sectionType;
 
-  void Function()? onSave;
+  Future<void> Function()? onSave;
+  bool _saving = false;
+
+  /// A second press on Save while the first is still working would create the section twice.
+  Future<void> save() async {
+    if (_saving || _deleted) return;
+    _saving = true;
+    try {
+      await onSave?.call();
+    } finally {
+      _saving = false;
+    }
+  }
 
   bool get changed => _changed;
   bool get creating => _creating;
@@ -77,8 +89,8 @@ class _SettingsState extends ChangeNotifier
     setLauncherSection(launcherSection, shouldNotifyListeners: false);
   }
 
-  void setDeleted() {
-    _deleted = true;
+  void setDeleted(bool deleted) {
+    _deleted = deleted;
   }
 
   void setFlags(bool valid, bool changed)
@@ -229,11 +241,7 @@ class LauncherSectionPanelPage extends StatelessWidget
                 builder: (context, canSave, _) {
                   void Function()? onSavePressed;
                   if (canSave) {
-                    onSavePressed = () {
-                      if (state.onSave != null) {
-                        state.onSave!();
-                      }
-                    };
+                    onSavePressed = state.save;
                   }
 
                   return Padding(
@@ -291,9 +299,17 @@ class LauncherSectionPanelPage extends StatelessWidget
                       padding: WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 12))
                     ),
                     onPressed: () async {
-                      state.setDeleted();
-                      await context.read<AppsService>().deleteSection(sectionIndex!);
-                      Navigator.of(context).pop();
+                      if (state.deleted) return; // pressed twice
+                      final navigator = Navigator.of(context);
+                      final route = ModalRoute.of(context);
+                      state.setDeleted(true);
+                      try {
+                        await context.read<AppsService>().deleteSection(launcherSection!);
+                      } catch (_) {
+                        state.setDeleted(false);
+                        rethrow;
+                      }
+                      if (navigator.mounted && (route == null || route.isCurrent)) navigator.pop();
                     },
                     child: Text(localizations.delete),
                   )

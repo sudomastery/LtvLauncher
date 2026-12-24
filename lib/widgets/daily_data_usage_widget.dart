@@ -55,7 +55,10 @@ class _DailyDataUsageWidgetState extends State<DailyDataUsageWidget> {
           future: _usageOf(networkService, period),
           builder: (context, snapshot) {
             final usage = snapshot.data ?? networkService.dailyDataUsage;
-            final usageString = _formatBytes(usage);
+            // Android only counts Wi-Fi and mobile data for apps, so on a cable the number would be wrong.
+            final usageString = networkService.networkType == NetworkType.Wired
+                ? "not available on Ethernet"
+                : _formatBytes(usage);
 
             return RichText(
               text: TextSpan(

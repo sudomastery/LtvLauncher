@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import 'dart:async';
+
 import 'package:flauncher/database.dart';
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/models/category.dart';
@@ -177,6 +179,53 @@ void main() {
     expect(find.text("Other apps closed: 2"), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
     await tester.pump();
+  });
+
+  testWidgets("Pressing a button twice runs it once and closes only the panel", (tester) async {
+    final appsService = MockAppsService();
+    final app = fakeApp(packageName: "me.efesser.flauncher", name: "FLauncher", version: "1.0.0");
+    when(appsService.isAppInFavorites(app)).thenReturn(false);
+    when(appsService.hasCustomBanner(app.packageName)).thenAnswer((_) async => false);
+    when(appsService.getAppIcon(app.packageName)).thenAnswer((_) async => Uint8List(0));
+    when(appsService.getAppBanner(app.packageName)).thenAnswer((_) async => Uint8List(0));
+    final hiding = Completer<void>();
+    when(appsService.hideApplication(app)).thenAnswer((_) => hiding.future);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppsService>.value(
+        value: appsService,
+        child: MaterialApp(
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) => TextButton(
+              child: const Text("Home screen"),
+              onPressed: () => showDialog(
+                  context: context, builder: (_) => ApplicationInfoPanel(category: null, application: app)),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text("Home screen"));
+    await tester.pumpAndSettle();
+
+    final hide = find.text("Hide");
+    await tester.ensureVisible(hide);
+    await tester.tap(hide);
+    await tester.pump();
+    await tester.tap(hide);
+    await tester.pump();
+    hiding.complete();
+    await tester.pumpAndSettle();
+
+    verify(appsService.hideApplication(app)).called(1);
+    expect(find.byType(ApplicationInfoPanel), findsNothing);
+    expect(find.text("Home screen"), findsOneWidget);
   });
 }
 

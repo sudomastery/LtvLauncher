@@ -475,9 +475,6 @@ class AppLocalizationsSl extends AppLocalizations {
   String get miscellaneous => 'Razno';
 
   @override
-  String get brightnessScheduler => 'Urnik svetlosti';
-
-  @override
   String get screensaverSettings => 'Nastavitve ohranjevalnika zaslona';
 
   @override

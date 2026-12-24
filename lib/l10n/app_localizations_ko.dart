@@ -475,9 +475,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get miscellaneous => '기타';
 
   @override
-  String get brightnessScheduler => '밝기 스케줄러';
-
-  @override
   String get screensaverSettings => '화면 보호기 설정';
 
   @override

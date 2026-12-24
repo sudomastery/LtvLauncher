@@ -16,6 +16,13 @@ class TvInput {
     required this.type,
   });
 
+  @override
+  bool operator ==(Object other) =>
+      other is TvInput && other.id == id && other.label == label && other.type == type;
+
+  @override
+  int get hashCode => Object.hash(id, label, type);
+
   factory TvInput.fromMap(Map<dynamic, dynamic> map) {
     final int typeInt = map['type'] as int? ?? 1000;
     TvInputType type;

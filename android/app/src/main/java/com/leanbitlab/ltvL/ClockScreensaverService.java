@@ -213,6 +213,30 @@ public class ClockScreensaverService extends DreamService {
         return timeHeight + dateHeight + 20;
     }
 
+    /**
+     * The text cut into the pieces that move on their own: one per character, or a single piece for scripts that
+     * cannot be cut. Arabic and Hebrew run from right to left (and Arabic letters join), and in scripts such as
+     * Hindi and Thai the vowel signs attach to the letter before them.
+     */
+    static List<String> animatedPieces(String text) {
+        List<String> pieces = new ArrayList<>();
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            byte direction = Character.getDirectionality(c);
+            int type = Character.getType(c);
+            if (direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT
+                    || direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
+                    || type == Character.NON_SPACING_MARK
+                    || type == Character.COMBINING_SPACING_MARK
+                    || type == Character.ENCLOSING_MARK
+                    || Character.isSurrogate(c)) {
+                return Collections.singletonList(text);
+            }
+            pieces.add(String.valueOf(c));
+        }
+        return pieces;
+    }
+
     private void createCharacterViews() {
         // Get current time and date strings
         SharedPreferences prefs = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE);
@@ -241,8 +265,8 @@ public class ClockScreensaverService extends DreamService {
 
         // Create time character views (digits at full size)
         float timeWidth = 0;
-        for (int i = 0; i < timeDigits.length(); i++) {
-            TextView charView = createCharView(String.valueOf(timeDigits.charAt(i)), TIME_FONT_SIZE);
+        for (String piece : animatedPieces(timeDigits)) {
+            TextView charView = createCharView(piece, TIME_FONT_SIZE);
             timeCharViews.add(charView);
             container.addView(charView);
             timeWidth += getCharWidth(charView);
@@ -267,8 +291,8 @@ public class ClockScreensaverService extends DreamService {
 
         // Create date character views
         float dateWidth = 0;
-        for (int i = 0; i < dateStr.length(); i++) {
-            TextView charView = createCharView(String.valueOf(dateStr.charAt(i)), DATE_FONT_SIZE);
+        for (String piece : animatedPieces(dateStr)) {
+            TextView charView = createCharView(piece, DATE_FONT_SIZE);
             dateCharViews.add(charView);
             container.addView(charView);
             dateWidth += getCharWidth(charView);
@@ -426,9 +450,12 @@ public class ClockScreensaverService extends DreamService {
             timeDigits = timeStr.substring(0, timeStr.length() - 2).trim();
         }
 
+        List<String> timePieces = animatedPieces(timeDigits);
+        List<String> datePieces = animatedPieces(dateStr);
+
         // Update time digit characters
-        for (int i = 0; i < timeCharViews.size() && i < timeDigits.length(); i++) {
-            timeCharViews.get(i).setText(String.valueOf(timeDigits.charAt(i)));
+        for (int i = 0; i < timeCharViews.size() && i < timePieces.size(); i++) {
+            timeCharViews.get(i).setText(timePieces.get(i));
         }
 
         // Update AM/PM characters (index 0=space, 1=A/P, 2=M)
@@ -439,14 +466,14 @@ public class ClockScreensaverService extends DreamService {
 
         // Check if we need to recreate views (text length changed)
         int expectedAmPmCount = amPmSuffix.isEmpty() ? 0 : 3; // space + 2 chars
-        if (timeDigits.length() != timeCharViews.size()
+        if (timePieces.size() != timeCharViews.size()
                 || expectedAmPmCount != amPmCharViews.size()
-                || dateStr.length() != dateCharViews.size()) {
+                || datePieces.size() != dateCharViews.size()) {
             createCharacterViews();
         } else {
             // Update date characters
-            for (int i = 0; i < dateCharViews.size() && i < dateStr.length(); i++) {
-                dateCharViews.get(i).setText(String.valueOf(dateStr.charAt(i)));
+            for (int i = 0; i < dateCharViews.size(); i++) {
+                dateCharViews.get(i).setText(datePieces.get(i));
             }
         }
     }

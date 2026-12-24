@@ -20,8 +20,10 @@ import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
+import 'package:flauncher/flauncher_channel.dart';
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/widgets/add_to_category_dialog.dart';
+import 'package:flauncher/widgets/close_after_action.dart';
 import 'package:flauncher/widgets/side_panel_dialog.dart';
 import 'package:flauncher/widgets/toast_pill.dart';
 import 'package:provider/provider.dart';
@@ -47,9 +49,9 @@ class ApplicationInfoPanel extends StatefulWidget
   State<ApplicationInfoPanel> createState() => _ApplicationInfoPanelState();
 }
 
-class _ApplicationInfoPanelState extends State<ApplicationInfoPanel>
+class _ApplicationInfoPanelState extends State<ApplicationInfoPanel> with CloseAfterAction
 {
-  late Future<bool> _hasCustomBannerFuture;
+  late final Future<bool> _hasCustomBannerFuture;
 
   @override
   void initState() {
@@ -58,6 +60,50 @@ class _ApplicationInfoPanelState extends State<ApplicationInfoPanel>
         .hasCustomBanner(widget.application.packageName);
   }
 
+  Future<void> _runAndClose(Future<void> Function(AppsService) action) =>
+      closeAfter(() => action(context.read<AppsService>()), result: ApplicationInfoPanelResult.none);
+
+  Future<void> _pickBanner(AppsService appsService) async {
+    final localizations = AppLocalizations.of(context) ?? AppLocalizationsEn();
+    try {
+      // Without an app to pick with, the picker would fail and then refuse every later request too.
+      if (!await FLauncherChannel().checkForGetContentAvailability()) {
+        _showMessage(localizations.dialogTextNoFileExplorer);
+        return;
+      }
+      final pickedFile = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        // More than a card ever shows; keeps a photo from filling the memory.
+        maxWidth: 640,
+        maxHeight: 360,
+      );
+      if (pickedFile == null) return;
+      final docDir = await getApplicationDocumentsDirectory();
+      // Sanitize package name for filename
+      final safePackageName = widget.application.packageName
+          .replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+      final savedImage = File('${docDir.path}/custom_banner_$safePackageName.png');
+      await File(pickedFile.path).copy(savedImage.path);
+      // Clean up temp file from ImagePicker
+      await File(pickedFile.path).delete();
+      await appsService.setCustomAppBanner(widget.application.packageName, savedImage.path);
+    } catch (e) {
+      _showMessage('Failed to set banner: $e');
+    }
+  }
+
+  Future<void> _clearBanner(AppsService appsService) async {
+    try {
+      await appsService.removeCustomAppBanner(widget.application.packageName);
+    } catch (e) {
+      _showMessage('Failed to clear banner: $e');
+    }
+  }
+
+  void _showMessage(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
 
   /// Force close (optimize: false) or Optimize mode (optimize: true: close every other app, then open this one).
   Future<void> _closeApps({required bool optimize}) async {
@@ -174,10 +220,7 @@ class _ApplicationInfoPanelState extends State<ApplicationInfoPanel>
                          Text(localizations.open, style: Theme.of(context).textTheme.bodyMedium),
                        ],
                      ),
-                     onPressed: () async {
-                       await context.read<AppsService>().launchApp(widget.application);
-                       Navigator.of(context).pop(ApplicationInfoPanelResult.none);
-                     },
+                     onPressed: () => _runAndClose((apps) => apps.launchApp(widget.application)),
                    ),
                    TextButton(
                      child: Row(
@@ -225,10 +268,7 @@ class _ApplicationInfoPanelState extends State<ApplicationInfoPanel>
                              ),
                            ],
                          ),
-                         onPressed: () async {
-                           await appsService.toggleFavorite(widget.application);
-                           Navigator.of(context).pop(ApplicationInfoPanelResult.none);
-                         },
+                         onPressed: () => _runAndClose((apps) => apps.toggleFavorite(widget.application)),
                        );
                      },
                    ),
@@ -240,14 +280,9 @@ class _ApplicationInfoPanelState extends State<ApplicationInfoPanel>
                          Text(widget.application.hidden ? localizations.show : localizations.hide, style: Theme.of(context).textTheme.bodyMedium),
                        ],
                      ),
-                     onPressed: () async {
-                       if (widget.application.hidden) {
-                         await context.read<AppsService>().showApplication(widget.application);
-                       } else {
-                         await context.read<AppsService>().hideApplication(widget.application);
-                       }
-                       Navigator.of(context).pop(ApplicationInfoPanelResult.none);
-                     },
+                     onPressed: () => _runAndClose((apps) => widget.application.hidden
+                         ? apps.showApplication(widget.application)
+                         : apps.hideApplication(widget.application)),
                    ),
                    if (widget.category != null)
                      TextButton(
@@ -265,13 +300,8 @@ class _ApplicationInfoPanelState extends State<ApplicationInfoPanel>
                            ),
                          ],
                        ),
-                       onPressed: () async {
-                         final cat = widget.category;
-                         if (cat != null) {
-                           await context.read<AppsService>().removeFromCategory(widget.application, cat);
-                         }
-                         Navigator.of(context).pop(ApplicationInfoPanelResult.none);
-                       },
+                       onPressed: () => _runAndClose(
+                           (apps) => apps.removeFromCategory(widget.application, widget.category!)),
                      ),
                    const Divider(),
                    FutureBuilder<bool>(
@@ -289,40 +319,7 @@ class _ApplicationInfoPanelState extends State<ApplicationInfoPanel>
                                  Text('Set Custom Banner', style: Theme.of(context).textTheme.bodyMedium),
                                ],
                              ),
-                             onPressed: () async {
-                               try {
-                                 final picker = ImagePicker();
-                                 final pickedFile = await picker.pickImage(
-                                   source: ImageSource.gallery,
-                                   // More than a card ever shows; keeps a photo from filling the memory.
-                                   maxWidth: 640,
-                                   maxHeight: 360,
-                                 );
-                                 if (pickedFile != null) {
-                                   final docDir = await getApplicationDocumentsDirectory();
-                                   // Sanitize package name for filename
-                                   final safePackageName = widget.application.packageName
-                                       .replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
-                                   final savedImage = File('${docDir.path}/custom_banner_$safePackageName.png');
-                                   await File(pickedFile.path).copy(savedImage.path);
-                                   // Clean up temp file from ImagePicker
-                                   await File(pickedFile.path).delete();
-                                   await context.read<AppsService>().setCustomAppBanner(widget.application.packageName, savedImage.path);
-                                   // Refresh the future to reflect the change
-                                   setState(() {
-                                     _hasCustomBannerFuture = context.read<AppsService>()
-                                         .hasCustomBanner(widget.application.packageName);
-                                   });
-                                 }
-                               } catch (e) {
-                                 if (context.mounted) {
-                                   ScaffoldMessenger.of(context).showSnackBar(
-                                     SnackBar(content: Text('Failed to set banner: $e')),
-                                   );
-                                 }
-                               }
-                               if (context.mounted) Navigator.of(context).pop(ApplicationInfoPanelResult.none);
-                             },
+                             onPressed: () => _runAndClose(_pickBanner),
                            ),
                            if (hasCustom)
                              TextButton(
@@ -333,23 +330,7 @@ class _ApplicationInfoPanelState extends State<ApplicationInfoPanel>
                                    Text('Clear Custom Banner', style: Theme.of(context).textTheme.bodyMedium),
                                  ],
                                ),
-                               onPressed: () async {
-                                 try {
-                                   await context.read<AppsService>().removeCustomAppBanner(widget.application.packageName);
-                                   // Refresh the future to reflect the change
-                                   setState(() {
-                                     _hasCustomBannerFuture = context.read<AppsService>()
-                                         .hasCustomBanner(widget.application.packageName);
-                                   });
-                                 } catch (e) {
-                                   if (context.mounted) {
-                                     ScaffoldMessenger.of(context).showSnackBar(
-                                       SnackBar(content: Text('Failed to clear banner: $e')),
-                                     );
-                                   }
-                                 }
-                                 if (context.mounted) Navigator.of(context).pop(ApplicationInfoPanelResult.none);
-                               },
+                               onPressed: () => _runAndClose(_clearBanner),
                              ),
                          ],
                        );
@@ -374,10 +355,7 @@ class _ApplicationInfoPanelState extends State<ApplicationInfoPanel>
                          Text(localizations.uninstall, style: Theme.of(context).textTheme.bodyMedium),
                        ],
                      ),
-                     onPressed: () async {
-                       await context.read<AppsService>().uninstallApp(widget.application);
-                       Navigator.of(context).pop(ApplicationInfoPanelResult.none);
-                     },
+                     onPressed: () => _runAndClose((apps) => apps.uninstallApp(widget.application)),
                    )
                  ]
                 )

@@ -17,6 +17,7 @@ void main() {
     mockSettingsService = MockSettingsService();
     // Default fallback mock
     when(mockNetworkService.dailyDataUsage).thenReturn(0);
+    when(mockNetworkService.networkType).thenReturn(NetworkType.Wifi);
   });
 
   Widget createWidgetUnderTest() {
@@ -133,5 +134,18 @@ void main() {
     final richText = tester.widget<RichText>(find.byType(RichText));
     final span = richText.text as TextSpan;
     expect((span.children![1] as TextSpan).text, '0 B');
+  });
+
+  testWidgets('says that usage is not available on Ethernet instead of 0 B', (WidgetTester tester) async {
+    when(mockNetworkService.hasUsageStatsPermission).thenReturn(true);
+    when(mockNetworkService.networkType).thenReturn(NetworkType.Wired);
+    when(mockSettingsService.dataUsagePeriod).thenReturn('daily');
+    when(mockNetworkService.getDataUsageForPeriod('daily')).thenAnswer((_) async => 0);
+
+    await tester.pumpWidget(createWidgetUnderTest());
+    await tester.pumpAndSettle();
+
+    final span = tester.widget<RichText>(find.byType(RichText)).text as TextSpan;
+    expect((span.children![1] as TextSpan).text, 'not available on Ethernet');
   });
 }

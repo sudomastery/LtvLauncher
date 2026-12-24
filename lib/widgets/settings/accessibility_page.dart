@@ -172,8 +172,20 @@ class _AccessibilityPageState extends State<AccessibilityPage> with WidgetsBindi
 
   Future<void> _showAccessibilityPermissionGuide(BuildContext context) async {
     final packageInfo = await PackageInfo.fromPlatform();
-    final packageName = packageInfo.packageName;
+    final ownService = '${packageInfo.packageName}/com.leanbitlab.ltvL.LauncherAccessibilityService';
+    // The setting holds every service that is on, so the command has to name the others too or it stops them.
+    final List<String> enabled;
+    try {
+      enabled = await FLauncherChannel().getEnabledAccessibilityServices();
+    } catch (e) {
+      // Better no command than one that switches the other services off.
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not read the accessibility services that are on: $e')));
+      return;
+    }
     if (!context.mounted) return;
+    final services = [...enabled.where((service) => service != ownService), ownService].join(':');
 
     showDialog(
       context: context,
@@ -195,7 +207,7 @@ class _AccessibilityPageState extends State<AccessibilityPage> with WidgetsBindi
                 borderRadius: BorderRadius.circular(4),
               ),
               child: SelectableText(
-                'adb shell settings put secure enabled_accessibility_services $packageName/com.leanbitlab.ltvL.LauncherAccessibilityService',
+                'adb shell settings put secure enabled_accessibility_services $services',
                 style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
               ),
             ),

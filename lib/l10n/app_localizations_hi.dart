@@ -475,9 +475,6 @@ class AppLocalizationsHi extends AppLocalizations {
   String get miscellaneous => 'विविध';
 
   @override
-  String get brightnessScheduler => 'चमक शेड्यूलर';
-
-  @override
   String get screensaverSettings => 'स्क्रीनसेवर सेटिंग्स';
 
   @override

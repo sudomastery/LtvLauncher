@@ -475,9 +475,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get miscellaneous => 'Інше';
 
   @override
-  String get brightnessScheduler => 'Розклад яскравості';
-
-  @override
   String get screensaverSettings => 'Налаштування заставки';
 
   @override

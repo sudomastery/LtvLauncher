@@ -475,9 +475,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get miscellaneous => 'Çeşitli';
 
   @override
-  String get brightnessScheduler => 'Parlaklık Zamanlayıcısı';
-
-  @override
   String get screensaverSettings => 'Ekran Koruyucu Ayarları';
 
   @override

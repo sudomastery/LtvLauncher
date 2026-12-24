@@ -129,6 +129,8 @@ android {
     }
 
     compileOptions {
+        // dadb uses java.util.Base64, which Android itself only has from 8.0
+        coreLibraryDesugaringEnabled true
         sourceCompatibility JavaVersion.VERSION_21
         targetCompatibility JavaVersion.VERSION_21
     }
@@ -154,6 +156,7 @@ android {
 dependencies {
     // ADB client used by SelfAdb to enable/disable approved apps through the TV's own network debugging
     implementation 'dev.mobile:dadb:1.2.10'
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
 }
 
 flutter {

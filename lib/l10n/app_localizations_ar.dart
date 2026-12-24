@@ -475,9 +475,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get miscellaneous => 'متنوع';
 
   @override
-  String get brightnessScheduler => 'مجدول السطوع';
-
-  @override
   String get screensaverSettings => 'إعدادات شاشة التوقف';
 
   @override

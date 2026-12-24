@@ -1,4 +1,5 @@
 import 'package:flauncher/models/weather_data.dart';
+import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -66,7 +67,7 @@ void main() {
       expect(weather.formatTemperature(useFahrenheit: true), "81°F");
     });
 
-    test('detects rain warning today in forecast', () {
+    test('the first forecast day is tomorrow, because Breezy Weather leaves today out', () {
       const jsonStr = '''
       {
         "currentTemp": 19,
@@ -89,11 +90,11 @@ void main() {
       expect(weather.warningType, WeatherWarningType.rain);
       expect(weather.warningConditionCode, 500);
       expect(weather.warningPrecipProbability, 80);
-      expect(weather.warningText, "80% Rain today");
+      expect(weather.warningText, "80% Rain tomorrow");
       expect(weather.getConditionIcon(isWarning: true), Icons.grain_outlined);
     });
 
-    test('detects snow warning tomorrow in forecast', () {
+    test('names the weekday of a warning that is further away', () {
       const jsonStr = '''
       {
         "currentTemp": -2,
@@ -121,7 +122,10 @@ void main() {
       expect(weather.hasWarning, true);
       expect(weather.warningType, WeatherWarningType.snow);
       expect(weather.warningConditionCode, 601);
-      expect(weather.warningText, "60% Snow tomorrow");
+      final now = DateTime.now();
+      final weekday = DateFormat('E', 'en_US').format(DateTime(now.year, now.month, now.day + 2));
+      expect(weather.warningText, "60% Snow on $weekday");
+      expect(weather.warningDayIndex, 2);
       expect(weather.getConditionIcon(isWarning: true), Icons.ac_unit_outlined);
     });
 
@@ -145,7 +149,7 @@ void main() {
 
       expect(weather.hasWarning, true);
       expect(weather.warningType, WeatherWarningType.storm);
-      expect(weather.warningText, "90% Storm today");
+      expect(weather.warningText, "90% Storm tomorrow");
       expect(weather.getConditionIcon(isWarning: true), Icons.flash_on_outlined);
     });
   });

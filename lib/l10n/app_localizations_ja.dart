@@ -475,9 +475,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get miscellaneous => 'その他';
 
   @override
-  String get brightnessScheduler => '明るさスケジューラー';
-
-  @override
   String get screensaverSettings => 'スクリーンセーバー設定';
 
   @override

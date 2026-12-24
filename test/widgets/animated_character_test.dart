@@ -138,4 +138,11 @@ void main() {
     expect(find.text('\u05D9\u05D5\u05DD 5'), findsOneWidget);
     expect(find.byType(AnimatedCharacter), findsNothing);
   });
+
+  testWidgets('scripts with combining vowel signs stay in one piece', (tester) async {
+    const hindi = '\u0936\u0941\u0915\u094D\u0930\u0935\u093E\u0930';
+    await tester.pumpWidget(const MaterialApp(home: AnimatedTimeDisplay(displayText: hindi)));
+    expect(find.text(hindi), findsOneWidget);
+    expect(find.byType(AnimatedCharacter), findsNothing);
+  });
 }

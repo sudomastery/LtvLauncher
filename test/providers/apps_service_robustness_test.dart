@@ -108,7 +108,7 @@ void main() {
     final service = await start([_app('a'), _app('b'), _app('phone', sideloaded: true)]);
     await service.hideApplication(service.getApp('b')!);
 
-    await service.deleteSection(service.launcherSections.indexOf(section(service, 'TV Apps')));
+    await service.deleteSection(section(service, 'TV Apps'));
 
     expect(packagesIn(service, 'Non-TV Apps'), containsAll(['a', 'phone']));
     expect(packagesIn(service, 'Non-TV Apps'), isNot(contains('b')));
@@ -162,5 +162,92 @@ void main() {
     await service.completeOnboarding([service.getApp('b')!]);
 
     expect(packagesIn(service, 'Favorites'), ['b', 'com.android.tv.settings']);
+  });
+
+  test('deleting a section keeps a switched off app that was only there', () async {
+    final service = await start([_app('a'), _app('store')]);
+    emit({'action': 'PACKAGE_DISABLED', 'packageName': 'store'});
+    await settle();
+
+    await service.deleteSection(section(service, 'TV Apps'));
+    final fallback = section(service, 'Non-TV Apps');
+    expect(fallback.applications.map((a) => a.packageName), isNot(contains('store')));
+    final saved = (await database.getAppsCategories()).where((row) => row.appPackageName == 'store');
+    expect(saved.map((row) => row.categoryId), [fallback.id]);
+
+    emit({'action': 'PACKAGE_CHANGED', 'activityInfo': _app('store')});
+    await settle();
+    expect(packagesIn(service, 'Non-TV Apps'), contains('store'));
+  });
+
+  test('deleting the same section twice leaves the others alone', () async {
+    final service = await start([_app('a')]);
+    final before = service.launcherSections.length;
+    final favorites = section(service, 'Favorites');
+
+    await Future.wait([service.deleteSection(favorites), service.deleteSection(favorites)]);
+
+    expect(service.launcherSections.length, before - 1);
+    expect(service.launcherSections.whereType<Category>().map((c) => c.name), contains('TV Apps'));
+  });
+
+  test('a section can still be deleted after a refresh replaced the objects', () async {
+    final service = await start([_app('a')]);
+    final favorites = section(service, 'Favorites');
+    await service.refreshState();
+
+    await service.deleteSection(favorites);
+
+    expect(service.launcherSections.whereType<Category>().map((c) => c.name), isNot(contains('Favorites')));
+  });
+
+  test('an app on a drive that is mounted late returns to its sections', () async {
+    final service = await start([_app('a'), _app('usb'), _app('z')]);
+    await service.addToCategory(service.getApp('usb')!, section(service, 'Favorites'));
+
+    // Android 11 and newer say an app on an unmounted drive is not installed at all.
+    when(channel.getApplications()).thenAnswer((_) async => [_app('a'), _app('z')]);
+    when(channel.getInstalledPackages(any)).thenAnswer((_) async => <String>{});
+    await service.refreshState();
+    await service.refreshState();
+    expect(service.getApp('usb'), isNull);
+
+    emit({'action': 'PACKAGES_AVAILABLE', 'activitiesInfo': [_app('usb')]});
+    await settle();
+    expect(packagesIn(service, 'TV Apps'), ['a', 'usb', 'z']);
+    expect(packagesIn(service, 'Favorites'), ['usb']);
+    final saved = (await database.getAppsCategories()).where((row) => row.appPackageName == 'usb');
+    expect(saved, hasLength(2));
+  });
+
+  test('an unknown app on a drive that is mounted late gets a section', () async {
+    final service = await start([_app('a')]);
+
+    emit({'action': 'PACKAGES_AVAILABLE', 'activitiesInfo': [_app('usb')]});
+    await settle();
+
+    expect(packagesIn(service, 'TV Apps'), contains('usb'));
+  });
+
+  test('pressing Done twice adds every favorite once', () async {
+    final service = await start([_app('a'), _app('b')]);
+    final chosen = [service.getApp('a')!, service.getApp('b')!];
+
+    await Future.wait([service.completeOnboarding(chosen), service.completeOnboarding(chosen)]);
+
+    expect(packagesIn(service, 'Favorites'), ['a', 'b']);
+  });
+
+  test('adding an app to a section twice at the same time shows it once', () async {
+    final service = await start([_app('a')]);
+    final favorites = section(service, 'Favorites');
+    final app = service.getApp('a')!;
+
+    await Future.wait([
+      service.addAllToCategory([app], favorites),
+      service.addAllToCategory([app], favorites),
+    ]);
+
+    expect(packagesIn(service, 'Favorites'), ['a']);
   });
 }

@@ -475,9 +475,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get miscellaneous => 'Разное';
 
   @override
-  String get brightnessScheduler => 'Планировщик яркости';
-
-  @override
   String get screensaverSettings => 'Настройки заставки';
 
   @override

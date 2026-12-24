@@ -217,11 +217,7 @@ void main() {
         contains('com.example.custom_app'));
     expect(app.categoryOrders.containsKey(customCatId), true);
 
-    int sectionIndex = appsService.launcherSections
-        .indexWhere((s) => s.id == customCatId && s is Category);
-    expect(sectionIndex, isNot(-1));
-
-    await appsService.deleteSection(sectionIndex);
+    await appsService.deleteSection(customCategory);
 
     // Section deleted
     expect(appsService.categories.any((c) => c.id == customCatId), false);

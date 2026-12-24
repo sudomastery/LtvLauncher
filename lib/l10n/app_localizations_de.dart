@@ -475,9 +475,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get miscellaneous => 'Sonstiges';
 
   @override
-  String get brightnessScheduler => 'Helligkeitsplaner';
-
-  @override
   String get screensaverSettings => 'Bildschirmschoner-Einstellungen';
 
   @override

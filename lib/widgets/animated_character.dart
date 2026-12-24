@@ -83,12 +83,14 @@ class AnimatedTimeDisplay extends StatelessWidget {
     this.textStyle,
   });
 
-  static final _rightToLeft = RegExp(r'[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]');
+  /// Arabic and Hebrew letters run the other way (and Arabic ones join); in scripts such as Hindi and Thai the
+  /// vowel signs (\p{M}) attach to the letter before them.
+  static final _needsShaping = RegExp(r'[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]|\p{M}', unicode: true);
 
   @override
   Widget build(BuildContext context) {
-    // Arabic and Hebrew letters join and run the other way, so they cannot be laid out one by one.
-    if (_rightToLeft.hasMatch(displayText)) {
+    // Such letters cannot be laid out one by one.
+    if (_needsShaping.hasMatch(displayText)) {
       return Text(displayText, style: textStyle);
     }
     return Row(

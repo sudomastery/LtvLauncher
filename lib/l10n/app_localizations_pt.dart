@@ -475,9 +475,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get miscellaneous => 'Diversos';
 
   @override
-  String get brightnessScheduler => 'Agendador de brilho';
-
-  @override
   String get screensaverSettings => 'Configurações do protetor de tela';
 
   @override

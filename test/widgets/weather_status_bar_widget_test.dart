@@ -81,9 +81,9 @@ void main() {
     await tester.pumpWidget(createWidgetUnderTest());
 
     // Warning text is included in displayText without altering colors/outline/icon
-    expect(find.text('27°C • 80% Rain today'), findsOneWidget);
+    expect(find.text('27°C • 80% Rain tomorrow'), findsOneWidget);
 
-    final textWidget = tester.widget<Text>(find.text('27°C • 80% Rain today'));
+    final textWidget = tester.widget<Text>(find.text('27°C • 80% Rain tomorrow'));
     expect(textWidget.style?.color, Colors.white);
     expect(textWidget.style?.fontWeight, FontWeight.w400);
 

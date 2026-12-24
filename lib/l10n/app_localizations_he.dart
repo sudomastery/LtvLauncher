@@ -475,9 +475,6 @@ class AppLocalizationsHe extends AppLocalizations {
   String get miscellaneous => 'שונות';
 
   @override
-  String get brightnessScheduler => 'מתזמן בהירות';
-
-  @override
   String get screensaverSettings => 'הגדרות שומר מסך';
 
   @override

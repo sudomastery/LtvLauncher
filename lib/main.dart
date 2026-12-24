@@ -26,7 +26,6 @@ import 'package:flauncher/providers/launcher_state.dart';
 import 'package:flauncher/providers/network_service.dart';
 import 'package:flauncher/providers/update_service.dart';
 import 'package:flauncher/providers/settings_service.dart';
-import 'package:flauncher/providers/brightness_service.dart';
 import 'package:flauncher/providers/wallpaper_service.dart';
 import 'package:flauncher/providers/tv_inputs_service.dart';
 import 'package:flauncher/providers/notifications_service.dart';
@@ -103,6 +102,10 @@ Future<void> main() async {
   };
 
   final sharedPreferences = await SharedPreferences.getInstance();
+  // Left behind by the brightness scheduler, which no longer exists.
+  for (final key in sharedPreferences.getKeys().where((key) => key.startsWith('brightness_')).toList()) {
+    sharedPreferences.remove(key);
+  }
   final fLauncherChannel = FLauncherChannel();
   final fLauncherDatabase = FLauncherDatabase(connect());
 
@@ -129,9 +132,6 @@ Future<void> main() async {
               return WallpaperService(fLauncherChannel, settingsService);
             }
         ),
-        ChangeNotifierProvider(
-            create: (_) => BrightnessService(sharedPreferences),
-            lazy: false),
         ChangeNotifierProvider(create: (_) => TvInputsService(fLauncherChannel)),
         ChangeNotifierProvider(create: (_) => NotificationsService(fLauncherChannel)),
         ChangeNotifierProvider(create: (_) => WatchNextService(fLauncherChannel)),

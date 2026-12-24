@@ -475,9 +475,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get miscellaneous => 'Miscelánea';
 
   @override
-  String get brightnessScheduler => 'Programador de brillo';
-
-  @override
   String get screensaverSettings => 'Ajustes del salvapantallas';
 
   @override

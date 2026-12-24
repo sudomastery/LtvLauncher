@@ -46,6 +46,10 @@ class AppsService extends ChangeNotifier {
   /// They are not shown, but keep their sections, so they return to the same place.
   final Map<String, App> _unavailableApps = {};
 
+  /// Apps the TV reported as gone since the launcher started, with the sections they were in. Android says the
+  /// same of apps on a USB drive that is not mounted yet, so this puts them back once the drive is.
+  final Map<String, App> _goneApps = {};
+
   // One future per app, also for "this app has no banner", so every card shares a single request. A card
   // reloads its image only when its future was replaced (see AppCard).
   final Map<String, Future<Uint8List>> _iconCache = {};
@@ -140,16 +144,7 @@ class AppsService extends ChangeNotifier {
             _updateExistingApp(existingApp, newApp);
           } else {
             _applications[newApp.packageName] = newApp;
-            final shouldAutoAdd = _settingsService?.autoAddNewApps ?? true;
-            if (shouldAutoAdd) {
-              final targetCategory =
-                  _findTargetCategoryForNewApp(newApp.sideloaded);
-              if (targetCategory != null) {
-                await addToCategory(newApp, targetCategory,
-                    shouldNotifyListeners: false);
-              }
-            }
-            await _seedDefaultFavorites(onlyPackage: newApp.packageName);
+            await _placeNewApp(newApp);
           }
           break;
         case "PACKAGES_AVAILABLE":
@@ -165,6 +160,7 @@ class AppsService extends ChangeNotifier {
               _updateExistingApp(existingApp, newApp);
             } else {
               _applications[newApp.packageName] = newApp;
+              await _placeReturningApp(newApp);
             }
             _forgetImages(newApp.packageName);
           }
@@ -180,6 +176,7 @@ class AppsService extends ChangeNotifier {
           String packageName = event['packageName'];
           await _database.deleteApps([packageName]);
           _unavailableApps.remove(packageName);
+          _goneApps.remove(packageName);
           _takeOffScreen(packageName);
           break;
       }
@@ -191,6 +188,56 @@ class AppsService extends ChangeNotifier {
     notifyListeners();
 
     _preCacheFavoriteImages();
+  }
+
+  /// Gives an app the launcher did not know yet its section, unless the user wants to do that by hand.
+  Future<void> _placeNewApp(App app) async {
+    final shouldAutoAdd = _settingsService?.autoAddNewApps ?? true;
+    if (shouldAutoAdd) {
+      final targetCategory = _findTargetCategoryForNewApp(app.sideloaded);
+      if (targetCategory != null) {
+        await addToCategory(app, targetCategory, shouldNotifyListeners: false);
+      }
+    }
+    await _seedDefaultFavorites(onlyPackage: app.packageName);
+  }
+
+  /// Puts an app whose storage was mounted after the launcher started back where it was.
+  Future<void> _placeReturningApp(App app) async {
+    final before = _goneApps.remove(app.packageName);
+    if (before == null) return _placeNewApp(app);
+
+    app.hidden = before.hidden;
+    app.lastLaunchedAt = before.lastLaunchedAt;
+    await _database.updateApp(
+        app.packageName,
+        AppsCompanion(
+            hidden: Value(app.hidden),
+            lastLaunchedAt: Value(app.lastLaunchedAt)));
+
+    final orders = Map.of(before.categoryOrders)
+      ..removeWhere((categoryId, _) => !_categoriesById.containsKey(categoryId));
+    if (orders.isEmpty) {
+      // In no section because the user took it out of all of them, or because its sections were deleted since.
+      return before.categoryOrders.isEmpty ? null : _placeNewApp(app);
+    }
+
+    await _database.insertAppsCategories([
+      for (final entry in orders.entries)
+        AppsCategoriesCompanion.insert(
+          categoryId: entry.key,
+          appPackageName: app.packageName,
+          order: entry.value,
+        ),
+    ]);
+    app.categoryOrders = orders;
+    if (app.hidden) return;
+    for (final categoryId in orders.keys) {
+      final category = _categoriesById[categoryId];
+      if (category == null) continue;
+      category.applications.add(app);
+      sortCategory(category);
+    }
   }
 
   /// Loads the pictures of the Favorites, the first thing on screen. Every other card asks for its own
@@ -332,8 +379,15 @@ class AppsService extends ChangeNotifier {
     ];
   }
 
-  /// Saves the chosen apps, in the order given, as the Favorites row and ends the onboarding.
-  Future<void> completeOnboarding(List<App> selected) async {
+  Future<void>? _onboardingCompletion;
+
+  /// Saves the chosen apps, in the order given, as the Favorites row and ends the onboarding. Pressing Done
+  /// again while that is going on changes nothing: two runs at once would add every app twice.
+  Future<void> completeOnboarding(List<App> selected) =>
+      _onboardingCompletion ??= _completeOnboarding(selected)
+          .whenComplete(() => _onboardingCompletion = null);
+
+  Future<void> _completeOnboarding(List<App> selected) async {
     final favorites = await getOrCreateFavoritesCategory();
     // Favorites the picker does not offer (such as the TV settings) could not be ticked, so they stay.
     final offered = onboardingChoices.map((app) => app.packageName).toSet();
@@ -517,6 +571,8 @@ class AppsService extends ChangeNotifier {
     final List<String> uninstalledPackageNames = stillInstalled == null
         ? const []
         : missingPackageNames.where((pkg) => !stillInstalled.contains(pkg)).toList();
+    // Read before the apps are deleted, because that deletes their places too.
+    final List<AppCategory> appsCategories = await appsCategoriesFuture;
     if (uninstalledPackageNames.isNotEmpty) {
       await _database.deleteApps(uninstalledPackageNames);
     }
@@ -530,13 +586,11 @@ class AppsService extends ChangeNotifier {
 
     await Future.wait([
       appsFromDatabaseFuture,
-      appsCategoriesFuture,
       categoriesFuture,
       spacersFuture
     ]);
 
     List<App> appsFromDatabase = await appsFromDatabaseFuture;
-    List<AppCategory> appsCategories = await appsCategoriesFuture;
     List<Category> categories = await categoriesFuture;
     List<LauncherSpacer> spacers = await spacersFuture;
 
@@ -555,6 +609,12 @@ class AppsService extends ChangeNotifier {
               !_applications.containsKey(application.packageName) &&
               !uninstalled.contains(application.packageName))
           .map((application) => MapEntry(application.packageName, application)));
+    // Not cleared first: the drive can still be missing at the next refresh, when the database no longer has them.
+    _goneApps
+      ..addEntries(appsFromDatabaseBefore
+          .where((application) => uninstalled.contains(application.packageName))
+          .map((application) => MapEntry(application.packageName, application)))
+      ..removeWhere((packageName, _) => _applications.containsKey(packageName));
 
     _launcherSections.clear();
     _launcherSections.addAll(categories);
@@ -569,7 +629,7 @@ class AppsService extends ChangeNotifier {
       }
     }
 
-    for (final application in _unavailableApps.values) {
+    for (final application in [..._unavailableApps.values, ..._goneApps.values]) {
       for (final appCategory in appsCategoriesByPackage[application.packageName] ?? const <AppCategory>[]) {
         application.categoryOrders[appCategory.categoryId] = appCategory.order;
       }
@@ -869,20 +929,23 @@ class AppsService extends ChangeNotifier {
     int nextOrder = await _database.nextAppCategoryOrder(categoryFound.id) ?? 0;
     List<AppsCategoriesCompanion> batch = [];
 
+    // Looked up after the wait above, so a second call that ran in the meantime is seen.
+    final present = {for (final app in categoryFound.applications) app.packageName};
     for (final app in apps) {
+      if (app.categoryOrders.containsKey(categoryFound.id) || !present.add(app.packageName)) continue;
       batch.add(AppsCategoriesCompanion.insert(
         categoryId: categoryFound.id,
         appPackageName: app.packageName,
         order: nextOrder,
       ));
       app.categoryOrders[categoryFound.id] = nextOrder;
-      if (!app.hidden) {
+      if (!app.hidden && !_unavailableApps.containsKey(app.packageName)) {
         categoryFound.applications.add(app);
       }
       nextOrder++;
     }
 
-    await _database.insertAppsCategories(batch);
+    if (batch.isNotEmpty) await _database.insertAppsCategories(batch);
 
     sortCategory(
         categoryFound); // also for new apps, which arrive without notify
@@ -1204,22 +1267,26 @@ class AppsService extends ChangeNotifier {
     }
   }
 
-  Future<void> deleteSection(int index) async {
-    assert(index < _launcherSections.length);
+  Future<void> deleteSection(LauncherSection sectionToDelete) async {
+    // Looked up by id, because a refresh replaces the objects. Taken off the list before anything is awaited: a
+    // second press on Delete then finds nothing to do, instead of deleting the section that moved into its place.
+    final index = _launcherSections.indexWhere((section) =>
+        section.runtimeType == sectionToDelete.runtimeType && section.id == sectionToDelete.id);
+    if (index < 0) return;
+    final section = _launcherSections.removeAt(index);
 
-    LauncherSection section = _launcherSections[index];
     if (section is Category) {
-      // Hidden apps are not in section.applications, but belong to it just the same.
+      // Hidden and switched off apps are not in section.applications, but belong to it just the same.
       final appsInCategory = [
         ...section.applications,
         ..._applications.values.where(
             (app) => app.hidden && app.categoryOrders.containsKey(section.id)),
+        ..._unavailableApps.values
+            .where((app) => app.categoryOrders.containsKey(section.id)),
       ];
       for (final app in appsInCategory) {
         app.categoryOrders.remove(section.id);
       }
-      _unavailableApps.removeWhere((_, app) =>
-          app.categoryOrders.remove(section.id) != null && app.categoryOrders.isEmpty);
 
       // Gone before a new home is looked up, or the section could be picked as its own replacement.
       _categoriesById.remove(section.id);
@@ -1246,8 +1313,6 @@ class AppsService extends ChangeNotifier {
     } else {
       await _database.deleteSpacer(section.id);
     }
-
-    _launcherSections.removeAt(index);
 
     notifyListeners();
   }

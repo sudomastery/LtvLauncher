@@ -83,7 +83,13 @@ public class MainActivity extends FlutterActivity {
     private final String NOTIFICATIONS_EVENT_CHANNEL = "me.efesser.flauncher/event_notifications";
     private final String WEATHER_EVENT_CHANNEL = "me.efesser.flauncher/event_weather";
     private final String WATCH_NEXT_EVENT_CHANNEL = "me.efesser.flauncher/event_watch_next";
+    private final String TV_INPUTS_EVENT_CHANNEL = "me.efesser.flauncher/event_tv_inputs";
+    private static final int REQUEST_WATCH_NEXT = 1002;
+    private static final int REQUEST_STORAGE = 1003;
+    private static final int REQUEST_BACKUP_FILE = 1004;
     private MethodChannel.Result pendingPermissionResult;
+    private MethodChannel.Result pendingStorageResult;
+    private MethodChannel.Result pendingBackupResult;
     /** Kept so native code can call into Dart, e.g. to report a Home press. */
     private MethodChannel methodChannel;
     private static final ExecutorService sIoExecutor = Executors.newFixedThreadPool(4);
@@ -215,16 +221,6 @@ public class MainActivity extends FlutterActivity {
                     requestUsageStatsPermission();
                     result.success(null);
                 }
-                case "checkWriteSettingsPermission" -> result.success(checkWriteSettingsPermission());
-                case "requestWriteSettingsPermission" -> result.success(requestWriteSettingsPermission());
-                case "setSystemBrightness" -> {
-                    Integer brightness = call.argument("brightness");
-                    if (brightness != null) {
-                        result.success(setSystemBrightness(brightness));
-                    } else {
-                        result.error("INVALID_ARGUMENT", "Missing brightness", null);
-                    }
-                }
                 case "openDefaultLauncherSettings" -> result.success(openDefaultLauncherSettings());
                 case "openWifiSettings" -> result.success(openWifiSettings());
                 case "openVpnSettings" -> result.success(openVpnSettings());
@@ -243,6 +239,9 @@ public class MainActivity extends FlutterActivity {
                 case "requestOverlayPermission" -> result.success(requestOverlayPermission());
                 case "checkAccessibilityPermission" -> result.success(isAccessibilityServiceEnabled());
                 case "requestAccessibilityPermission" -> result.success(openAccessibilitySettings());
+                case "getEnabledAccessibilityServices" -> result.success(enabledAccessibilityServices());
+                case "requestStorageAccess" -> requestStorageAccess(result);
+                case "pickBackupFile" -> pickBackupFile(result);
                 case "checkWatchNextPermission" -> result.success(checkWatchNextPermission());
                 case "requestWatchNextPermission" -> {
                     if (checkWatchNextPermission()) {
@@ -252,7 +251,7 @@ public class MainActivity extends FlutterActivity {
                             result.error("ALREADY_REQUESTING", "A permission request is already in progress", null);
                         } else {
                             pendingPermissionResult = result;
-                            requestPermissions(new String[]{"android.permission.READ_TV_LISTINGS"}, 1002);
+                            requestPermissions(new String[]{"android.permission.READ_TV_LISTINGS"}, REQUEST_WATCH_NEXT);
                         }
                     } else {
                         result.success(true);
@@ -321,6 +320,8 @@ public class MainActivity extends FlutterActivity {
         listen(messenger, APPS_EVENT_CHANNEL, new LauncherAppsEventStreamHandler(this));
 
         listen(messenger, NETWORK_EVENT_CHANNEL, new NetworkEventStreamHandler(this));
+
+        listen(messenger, TV_INPUTS_EVENT_CHANNEL, new TvInputsStreamHandler());
 
         listen(messenger, NOTIFICATIONS_EVENT_CHANNEL,
                 new EventChannel.StreamHandler() {
@@ -450,6 +451,46 @@ public class MainActivity extends FlutterActivity {
         );
     }
 
+    /** Tells Dart when the TV adds, removes or changes an input. At boot that can be after the launcher started. */
+    private class TvInputsStreamHandler implements EventChannel.StreamHandler {
+        private final TvInputManager manager = (TvInputManager) getSystemService(Context.TV_INPUT_SERVICE);
+        private TvInputManager.TvInputCallback callback;
+
+        @Override
+        public void onListen(Object arguments, EventChannel.EventSink events) {
+            if (manager == null) return; // not a TV, such as an emulator
+            callback = new TvInputManager.TvInputCallback() {
+                @Override
+                public void onInputAdded(String inputId) {
+                    events.success(null);
+                }
+
+                @Override
+                public void onInputRemoved(String inputId) {
+                    events.success(null);
+                }
+
+                @Override
+                public void onInputUpdated(String inputId) {
+                    events.success(null);
+                }
+
+                @Override
+                public void onTvInputInfoUpdated(TvInputInfo inputInfo) {
+                    events.success(null);
+                }
+            };
+            manager.registerCallback(callback, new Handler(Looper.getMainLooper()));
+        }
+
+        @Override
+        public void onCancel(Object arguments) {
+            if (callback == null) return;
+            manager.unregisterCallback(callback);
+            callback = null;
+        }
+    }
+
     private List<Map<String, Serializable>> getApplications() {
         ExecutorService executor = Executors.newFixedThreadPool(4);
         CompletionService<Pair<Boolean, List<ResolveInfo>>> queryIntentActivitiesCompletionService = new ExecutorCompletionService<>(
@@ -542,13 +583,27 @@ public class MainActivity extends FlutterActivity {
         return applications;
     }
 
-    /** The packages out of [packageNames] that are on the TV, including ones that are switched off. */
+    /**
+     * The packages out of [packageNames] that are on the TV, including ones that are switched off or on a drive
+     * that is not mounted. Android 11 and newer hide the last kind from apps, so those are still missing here and
+     * Dart puts them back once the drive is there.
+     */
     private List<String> installedPackages(List<String> packageNames) {
         List<String> installed = new ArrayList<>();
         for (String packageName : packageNames) {
-            if (isInstalled(packageName)) installed.add(packageName);
+            if (isInstalled(packageName) || isOnMissingDrive(packageName)) installed.add(packageName);
         }
         return installed;
+    }
+
+    private boolean isOnMissingDrive(String packageName) {
+        try {
+            // The flag also returns uninstalled apps that left their data behind; those are not marked installed.
+            ApplicationInfo info = getPackageManager().getApplicationInfo(packageName, PackageManager.MATCH_UNINSTALLED_PACKAGES);
+            return (info.flags & ApplicationInfo.FLAG_INSTALLED) != 0;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
+        }
     }
 
     private boolean isInstalled(String packageName) {
@@ -880,166 +935,37 @@ public class MainActivity extends FlutterActivity {
         }
     }
 
-    private int getActiveNetworkTransportType() {
-        try {
-            ConnectivityManager connectivityManager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
-            if (connectivityManager == null) return -1;
-            
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                android.net.Network activeNetwork = connectivityManager.getActiveNetwork();
-                if (activeNetwork != null) {
-                    NetworkCapabilities capabilities = connectivityManager.getNetworkCapabilities(activeNetwork);
-                    if (capabilities != null) {
-                        if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-                            return ConnectivityManager.TYPE_WIFI;
-                        } else if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
-                            return ConnectivityManager.TYPE_MOBILE;
-                        } else if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
-                            return ConnectivityManager.TYPE_ETHERNET;
-                        } else if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-                            return ConnectivityManager.TYPE_VPN;
-                        }
-                    }
-                }
-            } else {
-                // noinspection deprecation
-                android.net.NetworkInfo activeNetworkInfo = connectivityManager.getActiveNetworkInfo();
-                if (activeNetworkInfo != null) {
-                    return activeNetworkInfo.getType();
-                }
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-        return -1;
+    /** Midnight today; [getWeeklyDataUsage] and [getMonthlyDataUsage] go back to the first day from here. */
+    private java.util.Calendar startOfToday() {
+        java.util.Calendar calendar = java.util.Calendar.getInstance();
+        calendar.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        calendar.set(java.util.Calendar.MINUTE, 0);
+        calendar.set(java.util.Calendar.SECOND, 0);
+        calendar.set(java.util.Calendar.MILLISECOND, 0);
+        return calendar;
     }
 
     private long getDailyDataUsage() {
-        if (!checkUsageStatsPermission()) {
-            return -1;
-        }
-
-        NetworkStatsManager networkStatsManager = (NetworkStatsManager) getSystemService(Context.NETWORK_STATS_SERVICE);
-        if (networkStatsManager == null)
-            return 0;
-
-
-
-        java.util.Calendar calendar = java.util.Calendar.getInstance();
-        calendar.set(java.util.Calendar.HOUR_OF_DAY, 0);
-        calendar.set(java.util.Calendar.MINUTE, 0);
-        calendar.set(java.util.Calendar.SECOND, 0);
-        calendar.set(java.util.Calendar.MILLISECOND, 0);
-        long startTime = calendar.getTimeInMillis();
-        long endTime = System.currentTimeMillis();
-
-        long totalBytes = 0;
-        try {
-            NetworkStats.Bucket wifiBucket = networkStatsManager.querySummaryForDevice(
-                    ConnectivityManager.TYPE_WIFI,
-                    null,
-                    startTime,
-                    endTime);
-            if (wifiBucket != null) {
-                totalBytes += wifiBucket.getRxBytes() + wifiBucket.getTxBytes();
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-
-        try {
-            NetworkStats.Bucket mobileBucket = networkStatsManager.querySummaryForDevice(
-                    ConnectivityManager.TYPE_MOBILE,
-                    null,
-                    startTime,
-                    endTime);
-            if (mobileBucket != null) {
-                totalBytes += mobileBucket.getRxBytes() + mobileBucket.getTxBytes();
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-
-        try {
-            NetworkStats.Bucket ethernetBucket = networkStatsManager.querySummaryForDevice(
-                    ConnectivityManager.TYPE_ETHERNET,
-                    null,
-                    startTime,
-                    endTime);
-            if (ethernetBucket != null) {
-                totalBytes += ethernetBucket.getRxBytes() + ethernetBucket.getTxBytes();
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-
-        return totalBytes;
+        return dataUsageSince(startOfToday());
     }
 
     private long getWeeklyDataUsage() {
-        if (!checkUsageStatsPermission()) {
-            return -1;
-        }
-
-        NetworkStatsManager networkStatsManager = (NetworkStatsManager) getSystemService(Context.NETWORK_STATS_SERVICE);
-        if (networkStatsManager == null)
-            return 0;
-
-
-
-        java.util.Calendar calendar = java.util.Calendar.getInstance();
+        java.util.Calendar calendar = startOfToday();
         calendar.set(java.util.Calendar.DAY_OF_WEEK, calendar.getFirstDayOfWeek());
-        calendar.set(java.util.Calendar.HOUR_OF_DAY, 0);
-        calendar.set(java.util.Calendar.MINUTE, 0);
-        calendar.set(java.util.Calendar.SECOND, 0);
-        calendar.set(java.util.Calendar.MILLISECOND, 0);
-        long startTime = calendar.getTimeInMillis();
-        long endTime = System.currentTimeMillis();
-
-        long totalBytes = 0;
-        try {
-            NetworkStats.Bucket wifiBucket = networkStatsManager.querySummaryForDevice(
-                    ConnectivityManager.TYPE_WIFI,
-                    null,
-                    startTime,
-                    endTime);
-            if (wifiBucket != null) {
-                totalBytes += wifiBucket.getRxBytes() + wifiBucket.getTxBytes();
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-
-        try {
-            NetworkStats.Bucket mobileBucket = networkStatsManager.querySummaryForDevice(
-                    ConnectivityManager.TYPE_MOBILE,
-                    null,
-                    startTime,
-                    endTime);
-            if (mobileBucket != null) {
-                totalBytes += mobileBucket.getRxBytes() + mobileBucket.getTxBytes();
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-
-        try {
-            NetworkStats.Bucket ethernetBucket = networkStatsManager.querySummaryForDevice(
-                    ConnectivityManager.TYPE_ETHERNET,
-                    null,
-                    startTime,
-                    endTime);
-            if (ethernetBucket != null) {
-                totalBytes += ethernetBucket.getRxBytes() + ethernetBucket.getTxBytes();
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-
-        return totalBytes;
+        return dataUsageSince(calendar);
     }
 
     private long getMonthlyDataUsage() {
+        java.util.Calendar calendar = startOfToday();
+        calendar.set(java.util.Calendar.DAY_OF_MONTH, 1);
+        return dataUsageSince(calendar);
+    }
+
+    /**
+     * Wi-Fi and mobile data, or -1 without the permission. Android refuses this question for Ethernet ("Cannot
+     * create template for network type 9"), so on a cable Dart says so instead of showing this number.
+     */
+    private long dataUsageSince(java.util.Calendar start) {
         if (!checkUsageStatsPermission()) {
             return -1;
         }
@@ -1048,57 +974,18 @@ public class MainActivity extends FlutterActivity {
         if (networkStatsManager == null)
             return 0;
 
-
-
-        java.util.Calendar calendar = java.util.Calendar.getInstance();
-        calendar.set(java.util.Calendar.DAY_OF_MONTH, 1);
-        calendar.set(java.util.Calendar.HOUR_OF_DAY, 0);
-        calendar.set(java.util.Calendar.MINUTE, 0);
-        calendar.set(java.util.Calendar.SECOND, 0);
-        calendar.set(java.util.Calendar.MILLISECOND, 0);
-        long startTime = calendar.getTimeInMillis();
-        long endTime = System.currentTimeMillis();
-
         long totalBytes = 0;
-        try {
-            NetworkStats.Bucket wifiBucket = networkStatsManager.querySummaryForDevice(
-                    ConnectivityManager.TYPE_WIFI,
-                    null,
-                    startTime,
-                    endTime);
-            if (wifiBucket != null) {
-                totalBytes += wifiBucket.getRxBytes() + wifiBucket.getTxBytes();
+        for (int networkType : new int[]{ConnectivityManager.TYPE_WIFI, ConnectivityManager.TYPE_MOBILE}) {
+            try {
+                NetworkStats.Bucket bucket = networkStatsManager.querySummaryForDevice(
+                        networkType, null, start.getTimeInMillis(), System.currentTimeMillis());
+                if (bucket != null) {
+                    totalBytes += bucket.getRxBytes() + bucket.getTxBytes();
+                }
+            } catch (Exception e) {
+                e.printStackTrace();
             }
-        } catch (Exception e) {
-            e.printStackTrace();
         }
-
-        try {
-            NetworkStats.Bucket mobileBucket = networkStatsManager.querySummaryForDevice(
-                    ConnectivityManager.TYPE_MOBILE,
-                    null,
-                    startTime,
-                    endTime);
-            if (mobileBucket != null) {
-                totalBytes += mobileBucket.getRxBytes() + mobileBucket.getTxBytes();
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-
-        try {
-            NetworkStats.Bucket ethernetBucket = networkStatsManager.querySummaryForDevice(
-                    ConnectivityManager.TYPE_ETHERNET,
-                    null,
-                    startTime,
-                    endTime);
-            if (ethernetBucket != null) {
-                totalBytes += ethernetBucket.getRxBytes() + ethernetBucket.getTxBytes();
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-
         return totalBytes;
     }
 
@@ -1147,61 +1034,6 @@ public class MainActivity extends FlutterActivity {
     private void requestUsageStatsPermission() {
         Intent intent = new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS);
         tryStartActivity(intent);
-    }
-
-    private boolean checkWriteSettingsPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            return Settings.System.canWrite(this);
-        }
-        return true;
-    }
-
-    private boolean requestWriteSettingsPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            try {
-                Intent intent = new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
-                        Uri.parse("package:" + getPackageName()));
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                if (tryStartActivity(intent)) {
-                    return true;
-                }
-            } catch (Exception ignored) {}
-            try {
-                Intent intent = new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS);
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                if (tryStartActivity(intent)) {
-                    return true;
-                }
-            } catch (Exception ignored) {}
-            try {
-                Intent intent = new Intent(Settings.ACTION_SETTINGS);
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                return tryStartActivity(intent);
-            } catch (Exception ignored) {}
-            return false;
-        }
-        return true;
-    }
-
-    private boolean setSystemBrightness(int brightness) {
-        if (checkWriteSettingsPermission()) {
-            try {
-                android.content.ContentResolver resolver = getContentResolver();
-                // 1. Standard Android brightness
-                Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL);
-                Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS, brightness);
-                
-                // 2. Try common TV "Backlight" keys (Vendor specific)
-                Settings.System.putInt(resolver, "backlight", brightness);
-                Settings.System.putInt(resolver, "backlight_level", brightness);
-                
-                return true;
-            } catch (Exception e) {
-                // Ignore errors on specific keys as they may not exist
-                return true; 
-            }
-        }
-        return false;
     }
 
     private boolean openDefaultLauncherSettings() {
@@ -1681,6 +1513,17 @@ public class MainActivity extends FlutterActivity {
         return false;
     }
 
+    private List<String> enabledAccessibilityServices() {
+        List<String> enabled = new ArrayList<>();
+        String setting = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        if (setting == null) return enabled;
+        for (String name : setting.split(":")) {
+            // Skips leftovers that are no component name, such as the "null" some tools write.
+            if (ComponentName.unflattenFromString(name) != null) enabled.add(name);
+        }
+        return enabled;
+    }
+
     private boolean openAccessibilitySettings() {
         try {
             Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
@@ -1738,12 +1581,81 @@ public class MainActivity extends FlutterActivity {
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == 1002) {
+        if (requestCode == REQUEST_STORAGE && pendingStorageResult != null) {
+            pendingStorageResult.success(hasStorageAccess());
+            pendingStorageResult = null;
+        }
+        if (requestCode == REQUEST_WATCH_NEXT) {
             if (pendingPermissionResult != null) {
                 boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
                 pendingPermissionResult.success(granted);
                 pendingPermissionResult = null;
             }
         }
+    }
+
+    private boolean hasStorageAccess() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+        return checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Only exists up to Android 10 (see the manifest). Newer versions go through [pickBackupFile]. */
+    private void requestStorageAccess(MethodChannel.Result result) {
+        if (Build.VERSION.SDK_INT > Build.VERSION_CODES.Q) {
+            result.success(false);
+        } else if (hasStorageAccess()) {
+            result.success(true);
+        } else if (pendingStorageResult != null) {
+            result.success(false);
+        } else {
+            pendingStorageResult = result;
+            requestPermissions(new String[]{
+                    android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_STORAGE);
+        }
+    }
+
+    private void pickBackupFile(MethodChannel.Result result) {
+        // Any type: file managers disagree on what a .json file is. Importing checks the contents.
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*");
+        if (pendingBackupResult != null) {
+            // An earlier picker that never answered, for example because Home was pressed.
+            pendingBackupResult.success(null);
+        }
+        pendingBackupResult = result;
+        try {
+            startActivityForResult(intent, REQUEST_BACKUP_FILE);
+        } catch (android.content.ActivityNotFoundException | SecurityException e) {
+            pendingBackupResult = null;
+            result.error("NO_PICKER", "No app can pick a file", null);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_BACKUP_FILE || pendingBackupResult == null) return;
+        final MethodChannel.Result result = pendingBackupResult;
+        pendingBackupResult = null;
+        final Uri uri = resultCode == RESULT_OK && data != null ? data.getData() : null;
+        if (uri == null) {
+            result.success(null);
+            return;
+        }
+        // The permission to read the file belongs to this activity, so Dart gets a copy.
+        answerFrom(sIoExecutor, result, () -> {
+            java.io.File copy = new java.io.File(getCacheDir(), "picked_backup.json");
+            try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+                 java.io.OutputStream out = new java.io.FileOutputStream(copy)) {
+                if (in == null) throw new java.io.IOException("The file could not be opened");
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+            }
+            return copy.getAbsolutePath();
+        });
     }
 }

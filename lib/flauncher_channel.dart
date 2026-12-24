@@ -28,6 +28,7 @@ class FLauncherChannel {
   static const _notificationsEventChannel = EventChannel('me.efesser.flauncher/event_notifications');
   static const _weatherEventChannel = EventChannel('me.efesser.flauncher/event_weather');
   static const _watchNextEventChannel = EventChannel('me.efesser.flauncher/event_watch_next');
+  static const _tvInputsEventChannel = EventChannel('me.efesser.flauncher/event_tv_inputs');
 
   static void Function()? _homePressedHandler;
 
@@ -231,6 +232,10 @@ class FLauncherChannel {
     }
   }
 
+  /// Calls [listener] when the TV adds, removes or changes an input.
+  StreamSubscription<dynamic> addTvInputsChangedListener(void Function() listener) =>
+      _tvInputsEventChannel.receiveBroadcastStream().listen((_) => listener());
+
   Future<bool> launchTvInput(String inputId) async {
     try {
       final bool success = await _methodChannel.invokeMethod("launchTvInput", inputId);
@@ -268,6 +273,24 @@ class FLauncherChannel {
     final bool? success = await _methodChannel.invokeMethod<bool>("requestAccessibilityPermission");
     return success ?? false;
   }
+
+  /// The accessibility services that are switched on, as "package/class" names.
+  Future<List<String>> getEnabledAccessibilityServices() async =>
+      await _methodChannel.invokeListMethod<String>("getEnabledAccessibilityServices") ?? const [];
+
+  /// Asks for access to the shared storage on Android 10 and older, where backups from an earlier install or from
+  /// another TV cannot be read without it. Newer versions have no such permission; see [pickBackupFile].
+  Future<bool> requestStorageAccess() async {
+    try {
+      return await _methodChannel.invokeMethod<bool>("requestStorageAccess") ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Lets the user choose a file with the TV's file manager. Returns the path of a copy the launcher can read, or
+  /// null when nothing was chosen. Throws a [PlatformException] with code NO_PICKER when there is no such app.
+  Future<String?> pickBackupFile() => _methodChannel.invokeMethod<String>("pickBackupFile");
 
   Future<List<Map<dynamic, dynamic>>> getActiveNotifications() async {
     try {

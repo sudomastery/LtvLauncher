@@ -3,7 +3,10 @@ package com.leanbitlab.ltvL;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
 import android.os.SystemClock;
 import android.provider.Settings;
 
@@ -37,6 +40,9 @@ import dadb.Dadb;
  * {@link #ALLOWED_PACKAGES}. Force closing is limited to apps that have a launcher icon and are not
  * protected (see {@link #isProtected}). Updating is limited to an APK inside this app's own update folder
  * whose SHA-256 matches. Nothing else can be run through this class.
+ *
+ * Everything here catches Throwable: it runs on a background thread, where an Error (such as a class the TV's
+ * Android version does not have) would otherwise take the whole launcher down.
  */
 final class SelfAdb {
     private static final String HOST = "127.0.0.1";
@@ -67,7 +73,7 @@ final class SelfAdb {
                 out.put("ok", ok);
                 out.put("message", response.getAllOutput().trim());
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             out.put("ok", false);
             out.put("message", e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage()));
         }
@@ -124,6 +130,22 @@ final class SelfAdb {
         return out;
     }
 
+    /**
+     * True for VPN apps. Closing one drops the connection, and the app opened next would go online without it.
+     * Looks for the permission every VPN service has to ask for, which also finds services that are not exported.
+     */
+    static boolean isVpnApp(Context context, String packageName) {
+        try {
+            PackageInfo info = context.getPackageManager().getPackageInfo(packageName, PackageManager.GET_SERVICES);
+            if (info.services == null) return false;
+            for (ServiceInfo service : info.services) {
+                if (android.Manifest.permission.BIND_VPN_SERVICE.equals(service.permission)) return true;
+            }
+        } catch (PackageManager.NameNotFoundException ignored) {
+        }
+        return false;
+    }
+
     /** "com.foo.bar:service" -> "com.foo.bar". */
     static String packageOfProcess(String processName) {
         int colon = processName.indexOf(':');
@@ -166,7 +188,7 @@ final class SelfAdb {
             AdbShellResponse response = dadb.shell("am force-stop " + packageName);
             out.put("ok", response.getExitCode() == 0);
             out.put("message", response.getAllOutput().trim());
-        } catch (Exception e) {
+        } catch (Throwable e) {
             out.put("ok", false);
             out.put("message", e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage()));
         }
@@ -175,7 +197,7 @@ final class SelfAdb {
 
     /**
      * Optimize mode: force stops every other running app that has a launcher icon, so only
-     * {@code keepPackage} (and the system) is left. Returns the list of packages that were closed.
+     * {@code keepPackage}, the system, helpers and VPN apps are left. Returns the packages that were closed.
      */
     static Map<String, Object> closeAllExcept(Context context, String keepPackage) {
         Map<String, Object> out = new HashMap<>();
@@ -185,13 +207,16 @@ final class SelfAdb {
         try (Dadb dadb = connect(context)) {
             Set<String> launchable = launchablePackages(context);
             Set<String> helpers = helperPackages(context);
-            AdbShellResponse running = dadb.shell("ps -A -o NAME");
+            // Before Android 8, ps knows no options and prints the name as the last column.
+            AdbShellResponse running = dadb.shell(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? "ps -A -o NAME" : "ps");
             Set<String> targets = new HashSet<>();
             for (String line : running.getOutput().split("\n")) {
                 String name = line.trim();
+                name = name.substring(name.lastIndexOf(' ') + 1);
                 if (name.isEmpty()) continue;
                 String pkg = packageOfProcess(name);
-                if (!pkg.equals(keepPackage) && launchable.contains(pkg) && !helpers.contains(pkg) && !isProtected(context, pkg)) {
+                if (!pkg.equals(keepPackage) && launchable.contains(pkg) && !helpers.contains(pkg)
+                        && !isProtected(context, pkg) && !isVpnApp(context, pkg)) {
                     targets.add(pkg);
                 }
             }
@@ -206,7 +231,7 @@ final class SelfAdb {
             }
             out.put("ok", true);
             out.put("message", "");
-        } catch (Exception e) {
+        } catch (Throwable e) {
             out.put("ok", false);
             out.put("message", e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage()));
         }
@@ -243,6 +268,12 @@ final class SelfAdb {
      */
     static Map<String, Object> installUpdate(Context context, String path, String expectedSha256) {
         Map<String, Object> out = new HashMap<>();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            // No streamed install yet, and the library's other way needs file APIs from Android 8.
+            out.put("ok", false);
+            out.put("message", "Updating from here needs Android 7 or newer. Install the new version by hand.");
+            return out;
+        }
         try {
             File apk = new File(path).getCanonicalFile();
             File folder = updateDirectory(context).getCanonicalFile();
@@ -264,7 +295,7 @@ final class SelfAdb {
                 out.put("ok", true);
                 out.put("message", "Success");
             }
-        } catch (Exception e) {
+        } catch (Throwable e) {
             // The old process is replaced while "pm install" runs, so a dropped connection can be a success.
             out.put("ok", false);
             out.put("message", e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage()));

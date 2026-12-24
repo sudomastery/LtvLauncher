@@ -204,4 +204,29 @@ void main() {
     verify(mockAppsService.launchApp(mockApp)).called(1);
     await tester.pump(const Duration(milliseconds: 600));
   });
+
+  testWidgets('A key held since before the card had the focus does not launch the app', (tester) async {
+    await tester.pumpWidget(createWidgetUnderTest());
+    await tester.pumpAndSettle();
+    final focus = FocusManager.instance.primaryFocus!;
+    focus.unfocus();
+    await tester.pump();
+
+    // OK goes down elsewhere, such as on the button that closes a panel, and is let go on the card.
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+    focus.requestFocus();
+    await tester.pump();
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    verifyNever(mockAppsService.launchApp(any));
+
+    // The next press is a normal one.
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pump(const Duration(milliseconds: 200));
+    verify(mockAppsService.launchApp(mockApp)).called(1);
+    await tester.pump(const Duration(milliseconds: 600));
+  });
 }

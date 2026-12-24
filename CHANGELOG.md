@@ -21,10 +21,23 @@
 * Results of Force close and Optimize mode show in a small themed pill in the top right.
 * Updates: the launcher checks GitHub once a day and offers a banner (Update, Ignore, Never show updates); Settings, Updates checks and installs by hand. Releases are built and signed by a tag-triggered GitHub Actions workflow or by `scripts/release.sh`.
 * HDMI input shortcuts under the settings icons, an Optimizations menu (keep the Play Store off), and Force close and Optimize mode in the app options menu. These use the TV's own network debugging through a small allow-listed helper (`SelfAdb.java`).
+* Import a backup from any place the TV's file manager can open (Settings, System, Backup & Restore, Import, Choose a file). Android 11 and newer hide backups made by an earlier install or by another TV from the list.
 
 ### Removals
+* The brightness scheduler: its settings page was already gone, but it could still change the brightness.
 * Firebase analytics and crashlytics services.
 * Unsplash integration.
+
+### Fixes
+* Holding OK while a panel closes no longer launches the app behind it, and pressing OK twice no longer closes the home screen too.
+* Minimalist mode: every key a card reacts to only wakes the controls first.
+* Force close, Optimize mode and the Play Store switch work on Android 7 and older instead of crashing. Optimize mode leaves VPN apps running.
+* Apps on a USB drive that is mounted late, and switched off apps whose section was deleted, keep a place on the home screen.
+* The wallpaper slideshow skips pictures it cannot read, and a picture or gradient chosen by hand stays.
+* HDMI inputs that the TV reports after the launcher has started show up.
+* Weather warnings name the right day.
+* Data usage says that it is not available on Ethernet instead of showing 0 B.
+* Dates in Hindi, Thai, Arabic and Hebrew are drawn correctly in the screensaver.
 
 ### Misc
 * Upgrade Flutter version from 3.7.5 to 3.24.5.

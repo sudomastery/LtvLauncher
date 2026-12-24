@@ -475,9 +475,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get miscellaneous => '其他';
 
   @override
-  String get brightnessScheduler => '亮度定时';
-
-  @override
   String get screensaverSettings => '屏保设置';
 
   @override

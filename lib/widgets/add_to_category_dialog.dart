@@ -5,12 +5,20 @@ import 'package:flauncher/l10n/app_localizations.dart';
 
 import '../models/app.dart';
 import '../models/category.dart';
+import 'package:flauncher/widgets/close_after_action.dart';
 import 'package:flauncher/widgets/side_panel_dialog.dart';
 
-class AddToCategoryDialog extends StatelessWidget {
+class AddToCategoryDialog extends StatefulWidget {
   final App selectedApplication;
 
   AddToCategoryDialog(this.selectedApplication);
+
+  @override
+  State<AddToCategoryDialog> createState() => _AddToCategoryDialogState();
+}
+
+class _AddToCategoryDialogState extends State<AddToCategoryDialog> with CloseAfterAction {
+  App get selectedApplication => widget.selectedApplication;
 
   @override
   Widget build(BuildContext context) => Selector<AppsService, List<Category>>(
@@ -41,10 +49,8 @@ class AddToCategoryDialog extends StatelessWidget {
                         clipBehavior: Clip.antiAlias,
                         margin: EdgeInsets.only(bottom: 8),
                         child: ListTile(
-                          onTap: () async {
-                            await context.read<AppsService>().addToCategory(selectedApplication, category);
-                            Navigator.of(context).pop();
-                          },
+                          onTap: () => closeAfter(
+                              () => context.read<AppsService>().addToCategory(selectedApplication, category)),
                           title: Text(category.name),
                         ),
                       );

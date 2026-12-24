@@ -44,6 +44,8 @@ class WeatherData {
   final double? windSpeed;
   final int? todayMaxTemp;
   final int? todayMinTemp;
+
+  /// One entry per day, starting tomorrow: Breezy Weather leaves today out, its values are in the fields above.
   final List<WeatherForecastItem> forecasts;
 
   // Computed warning attributes
@@ -52,7 +54,7 @@ class WeatherData {
   final String? warningText;
   final int? warningConditionCode;
   final int? warningPrecipProbability;
-  final int? warningDayIndex; // 0 = today, 1 = tomorrow, 2+ = upcoming days
+  final int? warningDayIndex; // 1 = tomorrow, 2+ = the days after
 
   const WeatherData({
     this.timestamp,
@@ -127,15 +129,14 @@ class WeatherData {
         hasWarning = true;
         warningConditionCode = code;
         warningPrecipProbability = f.precipProbability;
-        warningDayIndex = i;
+        final daysAhead = i + 1; // the list starts tomorrow
+        warningDayIndex = daysAhead;
 
         String dayText;
-        if (i == 0) {
-          dayText = "today";
-        } else if (i == 1) {
+        if (daysAhead == 1) {
           dayText = "tomorrow";
         } else {
-          final targetDate = now.add(Duration(days: i));
+          final targetDate = DateTime(now.year, now.month, now.day + daysAhead);
           dayText = "on ${dayNames[targetDate.weekday - 1]}";
         }
 

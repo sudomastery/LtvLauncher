@@ -1,9 +1,13 @@
+import 'dart:io';
+
+import 'package:flauncher/flauncher_channel.dart';
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/providers/backup_service.dart';
 import 'package:flauncher/providers/notifications_service.dart';
 import 'package:flauncher/providers/settings_service.dart';
 import 'package:flauncher/widgets/settings/focusable_settings_tile.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:flauncher/l10n/app_localizations.dart';
 import 'package:share_plus/share_plus.dart';
@@ -76,7 +80,10 @@ class BackupRestorePage extends StatelessWidget {
   Future<void> _export(BuildContext context, AppLocalizations localizations) async {
     try {
       final settingsService = context.read<SettingsService>();
-      final path = await context.read<BackupService>().exportBackup(settingsService);
+      final backupService = context.read<BackupService>();
+      // For the copy in Download, the one that is still there after the launcher is uninstalled.
+      await FLauncherChannel().requestStorageAccess();
+      final path = await backupService.exportBackup(settingsService);
       if (context.mounted) {
         showDialog(
           context: context,
@@ -125,7 +132,10 @@ class BackupRestorePage extends StatelessWidget {
   // [context] is the page's in both methods below. The dialogs close before the import is done, so their own
   // contexts cannot be used to show the result.
   Future<void> _confirmImport(BuildContext context, AppLocalizations localizations) async {
-    final backupFiles = context.read<BackupService>().getBackupFiles();
+    final backupService = context.read<BackupService>();
+    await FLauncherChannel().requestStorageAccess();
+    if (!context.mounted) return;
+    final backupFiles = backupService.getBackupFiles();
     showDialog(
       context: context,
       builder: (dialogContext) {
@@ -192,7 +202,7 @@ class BackupRestorePage extends StatelessWidget {
                       ),
                       onPressed: () {
                         Navigator.of(dialogContext).pop();
-                        _confirmFileImport(context, localizations, entry);
+                        _confirmFileImport(context, localizations, entry.file);
                       },
                     );
                   },
@@ -205,14 +215,47 @@ class BackupRestorePage extends StatelessWidget {
               onPressed: () => Navigator.of(dialogContext).pop(),
               child: const Text("Cancel"),
             ),
+            // Android 11 and newer hide backups made by an earlier install or by another TV from the list above.
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                _pickFile(context, localizations);
+              },
+              child: const Text("Choose a file"),
+            ),
           ],
         );
       },
     );
   }
 
+  Future<void> _pickFile(BuildContext context, AppLocalizations localizations) async {
+    try {
+      final path = await FLauncherChannel().pickBackupFile();
+      if (path == null || !context.mounted) return;
+      await _confirmFileImport(context, localizations, File(path));
+    } on PlatformException catch (e) {
+      if (!context.mounted) return;
+      showDialog(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text("Import Failed"),
+          content: Text(e.code == "NO_PICKER"
+              ? "There is no file manager on this TV. Install one, then try again."
+              : localizations.importError(e.message ?? e.code)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text("OK"),
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
   Future<void> _confirmFileImport(
-      BuildContext context, AppLocalizations localizations, BackupFileEntry entry) async {
+      BuildContext context, AppLocalizations localizations, File file) async {
     final backupService = context.read<BackupService>();
     final settingsService = context.read<SettingsService>();
     final appsService = context.read<AppsService>();
@@ -232,7 +275,7 @@ class BackupRestorePage extends StatelessWidget {
             onPressed: () async {
               Navigator.of(dialogContext).pop();
               try {
-                await backupService.importBackup(entry.file, settingsService);
+                await backupService.importBackup(file, settingsService);
                 settingsService.reload();
                 notificationsService.reload();
                 await appsService.refreshState();

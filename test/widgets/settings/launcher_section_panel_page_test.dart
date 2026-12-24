@@ -16,6 +16,8 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import 'dart:async';
+
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/models/category.dart';
 import 'package:flauncher/widgets/settings/launcher_section_panel_page.dart';
@@ -68,7 +70,49 @@ void main() {
     await tester.tap(deleteButton);
     await tester.pumpAndSettle();
 
-    verify(appsService.deleteSection(0));
+    verify(appsService.deleteSection(favoritesCategory));
+  });
+
+  testWidgets("Delete pressed twice deletes one section and closes one page", (tester) async {
+    final appsService = MockAppsService();
+    final spacer = LauncherSpacer(id: 3, height: 20);
+    when(appsService.launcherSections).thenReturn([spacer]);
+    final deleting = Completer<void>();
+    when(appsService.deleteSection(any)).thenAnswer((_) => deleting.future);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppsService>.value(
+        value: appsService,
+        child: MaterialApp(
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) => TextButton(
+              child: const Text("Open"),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => Scaffold(body: LauncherSectionPanelPage(sectionIndex: 0))),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text("Open"));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text("Delete"));
+    await tester.pump();
+    await tester.tap(find.text("Delete"));
+    await tester.pump();
+    deleting.complete();
+    await tester.pumpAndSettle();
+
+    verify(appsService.deleteSection(spacer)).called(1);
+    expect(find.text("Open"), findsOneWidget);
   });
 
   testWidgets("Saving a new section returns to the previous page", (tester) async {

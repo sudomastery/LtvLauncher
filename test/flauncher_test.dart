@@ -1008,6 +1008,43 @@ void main() {
     await tester.pump();
     expect(state.allAppsOpen, isTrue);
   });
+
+  testWidgets("Minimalist mode: no key opens a card that is not visible", (tester) async {
+    for (final key in [LogicalKeyboardKey.space, LogicalKeyboardKey.gameButtonA, LogicalKeyboardKey.contextMenu]) {
+      final appsService = mkAppService();
+      final favorites = fakeCategory(name: "Favorites", order: 0, type: CategoryType.row);
+      favorites.applications.add(fakeApp(packageName: "me.efesser.fav", name: "Fav", version: "1.0.0"));
+      when(appsService.launcherSections).thenReturn([favorites]);
+      await _pumpWidgetWithProviders(
+          tester, mkWallpaperService(), appsService, mkSettingsService(showcase: true, minimalist: true));
+      await tester.pump();
+      final state = tester.element(find.byType(FLauncher)).read<LauncherState>();
+      expect(state.minimalistHidden, isTrue);
+
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+
+      expect(state.minimalistHidden, isFalse, reason: key.debugName);
+      verifyNever((appsService as MockAppsService).launchApp(any));
+      expect(find.byType(ApplicationInfoPanel), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 61));
+    }
+  });
+
+  testWidgets("A category and a spacer with the same id can be shown together", (tester) async {
+    final appsService = mkAppService();
+    final category = Category(id: 1, name: "Favorites", type: CategoryType.row);
+    category.applications.add(fakeApp(packageName: "me.efesser.fav", name: "Fav", version: "1.0.0"));
+    when(appsService.launcherSections).thenReturn([category, LauncherSpacer(id: 1, height: 20)]);
+
+    await _pumpWidgetWithProviders(tester, mkWallpaperService(), appsService, mkSettingsService());
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key("category_1"), skipOffstage: false), findsOneWidget);
+    expect(find.byKey(const Key("spacer_1"), skipOffstage: false), findsOneWidget);
+  });
 }
 
 class _OfferedUpdate extends UpdateService {

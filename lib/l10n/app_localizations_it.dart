@@ -475,9 +475,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get miscellaneous => 'Varie';
 
   @override
-  String get brightnessScheduler => 'Pianificatore luminosità';
-
-  @override
   String get screensaverSettings => 'Impostazioni salvaschermo';
 
   @override

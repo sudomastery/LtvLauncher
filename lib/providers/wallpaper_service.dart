@@ -50,6 +50,7 @@ class WallpaperService extends ChangeNotifier with WidgetsBindingObserver {
   int _defaultIndex = -1;
   Directory? _slideshowDirectory;
   List<File> _slideshowFiles = [];
+  bool _folderHasPictures = false; // also true when none of them turned out to be readable
   int _slideshowIndex = -1;
   Timer? _slideshowTimer;
   DateTime _lastSlideshowChange = DateTime.fromMillisecondsSinceEpoch(0);
@@ -170,10 +171,12 @@ class WallpaperService extends ChangeNotifier with WidgetsBindingObserver {
       (await _wallpaperDayFile.exists() || await _wallpaperNightFile.exists());
 
   Future<void> _advanceDefault() async {
+    final generation = _restartGeneration;
     final previous = _defaultIndex >= 0 ? _defaultAssets[_defaultIndex] : null;
     _defaultIndex = (_defaultIndex + 1) % _defaultAssets.length;
     final provider = _assetProvider(_defaultAssets[_defaultIndex]);
     await _preload(provider);
+    if (generation != _restartGeneration) return; // something else was chosen while the picture was read
     _lastSlideshowChange = DateTime.now();
     _wallpaper = provider;
     _version++;
@@ -189,23 +192,24 @@ class WallpaperService extends ChangeNotifier with WidgetsBindingObserver {
     await FileImage(file).evict();
   }
 
-  Future<void> _preload(ImageProvider provider) {
-    final completer = Completer<void>();
+  /// Decodes the picture ahead of showing it. False when it cannot be read; a slow one still counts as readable.
+  Future<bool> _preload(ImageProvider provider) {
+    final completer = Completer<bool>();
     final stream = provider.resolve(ImageConfiguration.empty);
     late final ImageStreamListener listener;
     listener = ImageStreamListener(
       (image, __) {
         image.dispose(); // this listener's own handle; the picture stays in the image cache
-        if (!completer.isCompleted) completer.complete();
+        if (!completer.isCompleted) completer.complete(true);
         stream.removeListener(listener);
       },
       onError: (_, __) {
-        if (!completer.isCompleted) completer.complete();
+        if (!completer.isCompleted) completer.complete(false);
         stream.removeListener(listener);
       },
     );
     stream.addListener(listener);
-    return completer.future.timeout(const Duration(seconds: 20), onTimeout: () {});
+    return completer.future.timeout(const Duration(seconds: 20), onTimeout: () => true);
   }
 
   Future<void> _refreshSlideshowFiles() async {
@@ -224,9 +228,11 @@ class WallpaperService extends ChangeNotifier with WidgetsBindingObserver {
       files.sort((a, b) => a.path.compareTo(b.path));
       files.shuffle(Random());
       _slideshowFiles = files;
+      _folderHasPictures = files.isNotEmpty;
       _slideshowIndex = -1;
     } catch (_) {
       _slideshowFiles = [];
+      _folderHasPictures = false;
     }
   }
 
@@ -287,22 +293,52 @@ class WallpaperService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _advanceSlideshow() async {
-    if (_slideshowFiles.isEmpty) {
-      if (await _defaultsAllowed()) await _advanceDefault();
+    // Changes when the slideshow is switched off or something else is chosen. That can happen during every wait
+    // below, and this picture must then not replace the user's choice.
+    final generation = _restartGeneration;
+    final previous = _slideshowIndex >= 0 && _slideshowIndex < _slideshowFiles.length ? _slideshowFiles[_slideshowIndex] : null;
+    while (_slideshowFiles.isNotEmpty) {
+      _slideshowIndex = (_slideshowIndex + 1) % _slideshowFiles.length;
+      final next = _slideshowFiles[_slideshowIndex];
+      final provider = _providerFor(next);
+      final readable = await _preload(provider);
+      if (generation != _restartGeneration) return;
+      if (!readable) {
+        // Half copied, or not a picture at all. Left out until the folder is read again.
+        _slideshowFiles.removeAt(_slideshowIndex);
+        _slideshowIndex--;
+        await _forget(next);
+        if (generation != _restartGeneration) return;
+        continue;
+      }
+      _lastSlideshowChange = DateTime.now();
+      _wallpaper = provider;
+      _version++;
+      notifyListeners();
+      if (previous != null && previous.path != next.path) {
+        // Keep at most the current picture decoded in memory.
+        await _forget(previous);
+      }
       return;
     }
-    final previous = _slideshowIndex >= 0 && _slideshowIndex < _slideshowFiles.length ? _slideshowFiles[_slideshowIndex] : null;
-    _slideshowIndex = (_slideshowIndex + 1) % _slideshowFiles.length;
-    final next = _slideshowFiles[_slideshowIndex];
-    final provider = _providerFor(next);
-    await _preload(provider);
-    _lastSlideshowChange = DateTime.now();
-    _wallpaper = provider;
-    _version++;
-    notifyListeners();
-    if (previous != null && previous.path != next.path) {
-      // Keep at most the current picture decoded in memory.
-      await _forget(previous);
+
+    // No pictures, or none that can be read.
+    final defaultsAllowed = await _defaultsAllowed();
+    if (generation != _restartGeneration) return;
+    if (defaultsAllowed) {
+      await _advanceDefault();
+    } else {
+      _slideshowTimer?.cancel();
+      _slideshowTimer = null;
+      _slideshowActive = false;
+      await _updateWallpaper(force: true);
+    }
+  }
+
+  /// The user chose a picture or a gradient. Their slideshow pictures would stay on top of it, so that ends.
+  Future<void> _endOwnSlideshow() async {
+    if (_settingsService.wallpaperSlideshowEnabled && _folderHasPictures) {
+      await _settingsService.setWallpaperSlideshowEnabled(false);
     }
   }
 
@@ -416,6 +452,8 @@ class WallpaperService extends ChangeNotifier with WidgetsBindingObserver {
       await _forget(targetFile);
 
       _version++;
+      // The day and night pictures already go before the slideshow.
+      if (targetFile.path == _wallpaperFile.path) await _endOwnSlideshow();
       // Not _updateWallpaper: while the built-in wallpapers rotate the slideshow owns the wallpaper and would
       // ignore the new picture. Restarting hands control back when the user now has something of their own.
       await _restartSlideshow(advanceNow: false);
@@ -428,6 +466,7 @@ class WallpaperService extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     await _settingsService.setGradientUuid(fLauncherGradient.uuid);
+    await _endOwnSlideshow();
     // An explicit gradient ends the built-in wallpaper rotation; without this the old picture stays on screen.
     await _restartSlideshow(advanceNow: false);
     notifyListeners();

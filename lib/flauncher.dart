@@ -23,6 +23,7 @@ import 'package:flauncher/custom_traversal_policy.dart';
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/providers/launcher_state.dart';
 import 'package:flauncher/providers/wallpaper_service.dart';
+import 'package:flauncher/widgets/app_card_keys.dart';
 import 'package:flauncher/widgets/apps_grid.dart';
 import 'package:flauncher/widgets/category_row.dart';
 import 'package:flauncher/widgets/launcher_alternative_view.dart';
@@ -178,18 +179,19 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     _launcherState.setMinimalistActive(true);
   }
 
+  /// Every key a card reacts to, so none of them can reach a card that is not visible.
   static final _wakeKeys = {
     LogicalKeyboardKey.arrowUp,
     LogicalKeyboardKey.arrowDown,
     LogicalKeyboardKey.arrowLeft,
     LogicalKeyboardKey.arrowRight,
-    LogicalKeyboardKey.select,
-    LogicalKeyboardKey.enter,
-    LogicalKeyboardKey.numpadEnter,
+    ...AppCardKeys.validationKeys,
+    ...AppCardKeys.longPressableKeys,
+    ...AppCardKeys.menuKeys,
   };
 
-  /// Runs before the buttons see a key. In minimalist mode the first arrow or select press only brings the
-  /// controls back, so nothing is moved or launched while it is invisible.
+  /// Runs before the buttons see a key. In minimalist mode the first press of any of [_wakeKeys] only brings
+  /// the controls back, so nothing is moved, opened or launched while it is invisible.
   KeyEventResult _onEarlyKey(KeyEvent event) {
     if (!mounted) return KeyEventResult.ignored;
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
@@ -359,7 +361,8 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
         firstCategoryFound = true;
       }
 
-      final Key sectionKey = Key(section.id.toString());
+      // Categories and spacers are numbered separately, so both can have the same id.
+      final Key sectionKey = Key(section is LauncherSpacer ? "spacer_${section.id}" : "category_${section.id}");
 
       if (section is LauncherSpacer) {
         children.add(SliverToBoxAdapter(key: sectionKey, child: SizedBox(height: section.height.toDouble())));
@@ -421,6 +424,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
   }
 
   Widget _wallpaper(BuildContext context, WallpaperService wallpaperService, {bool showcase = false, bool bare = false}) {
+    Widget gradient() => Container(key: const Key("background"), decoration: BoxDecoration(gradient: wallpaperService.gradient.gradient));
     Widget background;
     if (wallpaperService.wallpaper != null) {
       final physicalSize = MediaQuery.sizeOf(context);
@@ -432,12 +436,13 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
           fit: BoxFit.cover,
           gaplessPlayback: true,
           height: physicalSize.height,
-          width: physicalSize.width
+          width: physicalSize.width,
+          errorBuilder: (_, __, ___) => gradient(), // a damaged picture would leave the screen black
         ),
       );
     }
     else {
-      background = Container(key: const Key("background"), decoration: BoxDecoration(gradient: wallpaperService.gradient.gradient));
+      background = gradient();
     }
 
     return Stack(

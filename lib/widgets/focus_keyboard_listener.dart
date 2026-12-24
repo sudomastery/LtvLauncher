@@ -42,6 +42,10 @@ class _FocusKeyboardListenerState extends State<FocusKeyboardListener> {
   Timer? _longPressTimer;
   bool _longPressFired = false;
   int? _keyDownAt;
+
+  /// The key of the press that started here. A key that went down somewhere else, such as on the button that
+  /// just closed a panel, still sends its repeats and its release to whatever has the focus by then.
+  LogicalKeyboardKey? _pressedKey;
   final Set<LogicalKeyboardKey> _handledKeys = {};
   DateTime? _lastDirectionalRepeat;
 
@@ -55,8 +59,24 @@ class _FocusKeyboardListenerState extends State<FocusKeyboardListener> {
   Widget build(BuildContext context) => Focus(
         canRequestFocus: false,
         onKeyEvent: (_, keyEvent) => _handleKey(context, keyEvent),
+        onFocusChange: (hasFocus) {
+          // The rest of the press goes to whatever has the focus now.
+          if (!hasFocus) _forgetPress();
+        },
         child: Builder(builder: widget.builder),
       );
+
+  void _forgetPress() {
+    _longPressTimer?.cancel();
+    _longPressFired = false;
+    _keyDownAt = null;
+    _pressedKey = null;
+  }
+
+  static bool _opensSomething(LogicalKeyboardKey key) =>
+      AppCardKeys.validationKeys.contains(key) ||
+      AppCardKeys.longPressableKeys.contains(key) ||
+      AppCardKeys.menuKeys.contains(key);
 
   KeyEventResult _handleKey(BuildContext context, KeyEvent keyEvent) {
     if (keyEvent is KeyRepeatEvent) {
@@ -78,6 +98,7 @@ class _FocusKeyboardListenerState extends State<FocusKeyboardListener> {
         }
         return KeyEventResult.ignored;
       }
+      if (_opensSomething(key)) return _keyHeldEvent(key);
     }
 
     switch (keyEvent.runtimeType) {
@@ -90,12 +111,22 @@ class _FocusKeyboardListenerState extends State<FocusKeyboardListener> {
     return KeyEventResult.handled;
   }
 
+  /// A repeat never starts a press. It is consumed either way, or it would activate the card as a shortcut.
+  KeyEventResult _keyHeldEvent(LogicalKeyboardKey key) {
+    if (key == _pressedKey && _longPress() && !_longPressFired) {
+      // The timer is late: a busy TV can deliver the repeats first.
+      _longPressTimer?.cancel();
+      _longPressFired = true;
+      _keyDownAt = null;
+      widget.onLongPress?.call(key);
+    }
+    return KeyEventResult.handled;
+  }
+
   KeyEventResult _keyDownEvent(BuildContext context, LogicalKeyboardKey key) {
     // Menu or info key opens options immediately without waiting
     if (AppCardKeys.menuKeys.contains(key)) {
-      _longPressTimer?.cancel();
-      _longPressFired = false;
-      _keyDownAt = null;
+      _forgetPress();
       return widget.onLongPress?.call(key) ?? KeyEventResult.ignored;
     }
 
@@ -109,6 +140,7 @@ class _FocusKeyboardListenerState extends State<FocusKeyboardListener> {
 
     if (_keyDownAt == null) {
       _keyDownAt = DateTime.now().millisecondsSinceEpoch;
+      _pressedKey = key;
       _longPressFired = false;
       _longPressTimer?.cancel();
       _longPressTimer = Timer(const Duration(milliseconds: 500), () {
@@ -119,29 +151,20 @@ class _FocusKeyboardListenerState extends State<FocusKeyboardListener> {
           widget.onLongPress?.call(key);
         }
       });
-      return KeyEventResult.handled;
-    } else if (_longPress() && !_longPressFired) {
-      _longPressTimer?.cancel();
-      _longPressFired = true;
-      _keyDownAt = null;
-      return widget.onLongPress?.call(key) ?? KeyEventResult.ignored;
     }
     return KeyEventResult.handled;
   }
 
   KeyEventResult _keyUpEvent(BuildContext context, LogicalKeyboardKey key) {
-    _longPressTimer?.cancel();
     if (_handledKeys.remove(key)) {
       return KeyEventResult.handled;
     }
-    if (_longPressFired) {
-      _longPressFired = false;
-      return KeyEventResult.handled;
-    }
-    if (_keyDownAt != null) {
-      _keyDownAt = null;
-      return widget.onPressed?.call(key) ?? KeyEventResult.ignored;
-    }
+    if (key != _pressedKey) return KeyEventResult.ignored;
+    final wasLongPress = _longPressFired;
+    final wasPress = _keyDownAt != null;
+    _forgetPress();
+    if (wasLongPress) return KeyEventResult.handled;
+    if (wasPress) return widget.onPressed?.call(key) ?? KeyEventResult.ignored;
     return KeyEventResult.ignored;
   }
 

@@ -1023,12 +1023,6 @@ abstract class AppLocalizations {
   /// **'Miscellaneous'**
   String get miscellaneous;
 
-  /// No description provided for @brightnessScheduler.
-  ///
-  /// In en, this message translates to:
-  /// **'Brightness Scheduler'**
-  String get brightnessScheduler;
-
   /// No description provided for @screensaverSettings.
   ///
   /// In en, this message translates to:
