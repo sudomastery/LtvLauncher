@@ -7,6 +7,7 @@
  * (at your option) any later version.
  */
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -146,5 +147,32 @@ void main() {
     await _waitFor(() => shown(service)?.endsWith("a.png") ?? false);
     expect(shown(service), endsWith("a.png"));
     service.dispose();
+  });
+
+  test("the day and night check stops while another app is in front", () async {
+    when(settings.wallpaperSlideshowEnabled).thenReturn(false);
+    when(settings.timeBasedWallpaperEnabled).thenReturn(true);
+    final checks = <Timer>[];
+
+    await runZoned(() async {
+      final service = WallpaperService(channel, settings);
+      await _waitFor(() => checks.isNotEmpty);
+      expect(checks.where((timer) => timer.isActive), hasLength(1));
+
+      service.didChangeAppLifecycleState(AppLifecycleState.paused);
+      expect(checks.where((timer) => timer.isActive), isEmpty);
+
+      service.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      expect(checks.where((timer) => timer.isActive), hasLength(1));
+
+      service.dispose();
+      expect(checks.where((timer) => timer.isActive), isEmpty);
+    }, zoneSpecification: ZoneSpecification(
+      createPeriodicTimer: (self, parent, zone, period, f) {
+        final timer = parent.createPeriodicTimer(zone, period, f);
+        checks.add(timer);
+        return timer;
+      },
+    ));
   });
 }

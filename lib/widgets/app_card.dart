@@ -24,6 +24,7 @@ import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/providers/settings_service.dart';
 import 'package:flauncher/widgets/application_info_panel.dart';
 import 'package:flauncher/widgets/focus_keyboard_listener.dart';
+import 'package:flauncher/widgets/pulsing_outline.dart';
 import 'package:flauncher/widgets/app_card_keys.dart';
 import 'package:flauncher/providers/launcher_state.dart';
 import 'package:flauncher/providers/notifications_service.dart';
@@ -65,7 +66,7 @@ class AppCard extends StatefulWidget
   State<AppCard> createState() => _AppCardState();
 }
 
-class _AppCardState extends State<AppCard> with TickerProviderStateMixin {
+class _AppCardState extends State<AppCard> with SingleTickerProviderStateMixin {
   bool _movingValue = false;
   LauncherState? _launcherState;
 
@@ -85,13 +86,6 @@ class _AppCardState extends State<AppCard> with TickerProviderStateMixin {
 
   late Future<(AppImageType, ImageProvider)> _appImageLoadFuture;
   Future<Uint8List>? _bannerFuture;
-  late final AnimationController _animation = AnimationController(
-    vsync: this,
-    duration: const Duration(
-      milliseconds: 1200,
-    ),
-  );
-  
   double _bumpDirection = 0;
   late final AnimationController _bumpController = AnimationController(
     vsync: this,
@@ -177,7 +171,6 @@ class _AppCardState extends State<AppCard> with TickerProviderStateMixin {
       _appsService!.removeListener(_onAppsServiceChanged);
     }
     FocusManager.instance.removeHighlightModeListener(_focusHighlightModeChanged);
-    _animation.dispose();
     _bumpController.dispose();
     _focusNode.dispose();
 
@@ -365,11 +358,9 @@ class _AppCardState extends State<AppCard> with TickerProviderStateMixin {
 
                                   if (shouldHighlight && !hideHighlightOutlineOnHomescreen) {
                                     if (themes == 'premium') {
-                                      _animation.stop();
                                       return const SizedBox();
                                     }
                                     if (themes == 'classic') {
-                                      _animation.stop();
                                       return IgnorePointer(
                                         child: Stack(
                                           fit: StackFit.expand,
@@ -388,7 +379,6 @@ class _AppCardState extends State<AppCard> with TickerProviderStateMixin {
                                       );
                                     }
                                     if (themes == 'minimal') {
-                                      _animation.stop();
                                       return IgnorePointer(
                                         child: Stack(
                                           fit: StackFit.expand,
@@ -407,7 +397,6 @@ class _AppCardState extends State<AppCard> with TickerProviderStateMixin {
                                       );
                                     }
                                     if (themes == 'glow') {
-                                      _animation.stop();
                                       return IgnorePointer(
                                         child: Stack(
                                           fit: StackFit.expand,
@@ -425,79 +414,14 @@ class _AppCardState extends State<AppCard> with TickerProviderStateMixin {
                                         ),
                                       );
                                     }
-                                    if (animationEnabled) {
-                                      _animation.repeat(reverse: true);
-                                      return AnimatedBuilder(
-                                        animation: _animation,
-                                        builder: (context, child) {
-                                          final opacity = 0.4 + (_animation.value * 0.6);
-
-                                          return IgnorePointer(
-                                            child: Stack(
-                                              fit: StackFit.expand,
-                                              children: [
-                                                // Outer outline (Accent Color)
-                                                Container(
-                                                  decoration: BoxDecoration(
-                                                    borderRadius: borderRadius,
-                                                    border: Border.all(
-                                                      color: accentColor.withOpacity(opacity),
-                                                      width: 2
-                                                    ),
-                                                  ),
-                                                ),
-                                                // Inner outline (Black)
-                                                Padding(
-                                                  padding: const EdgeInsets.all(2),
-                                                  child: Container(
-                                                    decoration: BoxDecoration(
-                                                      borderRadius: innerBorderRadius,
-                                                      border: Border.all(
-                                                        color: Colors.black.withOpacity(opacity),
-                                                        width: 2
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          );
-                                        },
-                                      );
-                                    } else {
-                                      _animation.stop();
-                                      return IgnorePointer(
-                                        child: Stack(
-                                          fit: StackFit.expand,
-                                          children: [
-                                            Container(
-                                              decoration: BoxDecoration(
-                                                borderRadius: borderRadius,
-                                                border: Border.all(
-                                                  color: accentColor,
-                                                  width: 2
-                                                ),
-                                              ),
-                                            ),
-                                            Padding(
-                                              padding: const EdgeInsets.all(2),
-                                              child: Container(
-                                                decoration: BoxDecoration(
-                                                  borderRadius: innerBorderRadius,
-                                                  border: Border.all(
-                                                    color: Colors.black,
-                                                    width: 2
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                    }
+                                    return PulsingOutline(
+                                      borderRadius: borderRadius,
+                                      innerBorderRadius: innerBorderRadius,
+                                      accentColor: accentColor,
+                                      animate: animationEnabled,
+                                    );
                                   }
 
-                                  _animation.stop();
                                   return const SizedBox();
                                 },
                               ),

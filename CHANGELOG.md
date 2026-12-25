@@ -21,6 +21,7 @@
 * Results of Force close and Optimize mode show in a small themed pill in the top right.
 * Updates: the launcher checks GitHub once a day and offers a banner (Update, Ignore, Never show updates); Settings, Updates checks and installs by hand. Releases are built and signed by a tag-triggered GitHub Actions workflow or by `scripts/release.sh`.
 * HDMI input shortcuts under the settings icons, an Optimizations menu (keep the Play Store off), and Force close and Optimize mode in the app options menu. These use the TV's own network debugging through a small allow-listed helper (`SelfAdb.java`).
+* Less work while idle: the pulsing card outline comes to rest after six seconds, opening an app no longer rebuilds the home screen, and the day and night wallpaper check stops while another app is in front.
 
 ### Removals
 * Firebase analytics and crashlytics services.

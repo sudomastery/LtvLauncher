@@ -3,6 +3,7 @@ import 'package:flauncher/models/category.dart';
 import 'package:flauncher/providers/apps_service.dart';
 import 'package:flauncher/providers/settings_service.dart';
 import 'package:flauncher/widgets/app_card.dart';
+import 'package:flauncher/widgets/pulsing_outline.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -204,4 +205,26 @@ void main() {
     verify(mockAppsService.launchApp(mockApp)).called(1);
     await tester.pump(const Duration(milliseconds: 600));
   });
+
+  for (final theme in ['modern', 'squircle', 'capsule']) {
+    testWidgets('The $theme highlight pulses, then rests so an idle launcher draws nothing', (tester) async {
+      when(mockSettingsService.themes).thenReturn(theme);
+      final strategy = FocusManager.instance.highlightStrategy;
+      FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
+      addTearDown(() => FocusManager.instance.highlightStrategy = strategy);
+
+      await tester.pumpWidget(createWidgetUnderTest());
+      await tester.pump(); // the card takes focus
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(PulsingOutline), findsOneWidget);
+      expect(tester.hasRunningAnimations, isTrue);
+
+      await tester.pump(PulsingOutline.pulseDuration);
+      await tester.pump();
+      expect(tester.hasRunningAnimations, isFalse);
+      final outline = tester.widget<DecoratedBox>(
+          find.descendant(of: find.byType(PulsingOutline), matching: find.byType(DecoratedBox)).first);
+      expect(((outline.decoration as BoxDecoration).border as Border).top.color.alpha, 255);
+    });
+  }
 }

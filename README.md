@@ -98,6 +98,8 @@ An orange logo and banner make it easy to tell apart from the original on the ho
 - **Nothing runs in the background for the slideshow**: the timer and the decoding stop while another app is in front, and resume when you come back (switching the picture straight away if it is due).
 - **One picture in memory**: the previous wallpaper is evicted from the image cache as soon as the next one is shown.
 - **Idle at 0% CPU**: the launcher does no work while you are not touching it (measured below).
+- **The highlight comes to rest**: in the Modern, Squircle and Capsule themes the outline of the focused card pulses for six seconds and then stays lit, so the screen is not redrawn forever.
+- **Opening an app redraws nothing**: the home screen is only rebuilt when the order of a "last used" section really changed.
 
 ### The Optimizations menu
 For low-RAM TVs. Right now it has one switch: **keep the Play Store switched off**. The Play Store runs two background processes that use tens of megabytes on a 1 GB TV. Switch it off here, and back on whenever you want to install or update apps. Each change takes about three seconds, and available RAM rose by roughly 20 to 40 MB straight away in testing.

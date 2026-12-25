@@ -111,8 +111,12 @@ class WallpaperService extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(ui.AppLifecycleState state) {
     if (!_initialized) return;
-    // Only run the slideshow while the launcher is on screen: no timers or decoding while an app is in front.
+    // Only run the slideshow and the day and night check while the launcher is on screen: no timers or decoding while an app is in front.
     if (state == ui.AppLifecycleState.resumed) {
+      if (_settingsService.timeBasedWallpaperEnabled) {
+        _updateTimerState();
+        _updateWallpaper(); // day may have become night in the meantime
+      }
       if (_settingsService.wallpaperSlideshowEnabled) {
         final due = DateTime.now().difference(_lastSlideshowChange) >=
             Duration(minutes: _settingsService.wallpaperSlideshowMinutes);
@@ -121,6 +125,8 @@ class WallpaperService extends ChangeNotifier with WidgetsBindingObserver {
     } else if (state == ui.AppLifecycleState.paused || state == ui.AppLifecycleState.hidden) {
       _slideshowTimer?.cancel();
       _slideshowTimer = null;
+      _timer?.cancel();
+      _timer = null;
     }
   }
 

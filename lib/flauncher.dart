@@ -303,6 +303,10 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     final enabled = context.select<SettingsService, bool>((settings) => settings.showcaseLayout);
     final allAppsOpen = context.select<LauncherState, bool>((state) => state.allAppsOpen);
     if (!enabled || allAppsOpen) return null;
+    return _favoritesToShow(appsService);
+  }
+
+  Category? _favoritesToShow(AppsService appsService) {
     for (final section in appsService.launcherSections) {
       if (section is Category && section.name.toLowerCase() == 'favorites' && section.applications.isNotEmpty) {
         return section;
@@ -311,8 +315,13 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     return null;
   }
 
-  bool _showcaseActive(BuildContext context) =>
-      _showcaseFavorites(context, context.watch<AppsService>()) != null;
+  /// Selects just the answer, so the wallpaper is not rebuilt each time something about an app changes.
+  bool _showcaseActive(BuildContext context) {
+    final enabled = context.select<SettingsService, bool>((settings) => settings.showcaseLayout);
+    final allAppsOpen = context.select<LauncherState, bool>((state) => state.allAppsOpen);
+    final hasFavorites = context.select<AppsService, bool>((apps) => _favoritesToShow(apps) != null);
+    return enabled && !allAppsOpen && hasFavorites;
+  }
 
   /// Wallpaper on show, one row of favorites along the bottom. Down opens the full apps view, Back returns.
   Widget _showcase(BuildContext context, Category favorites) {

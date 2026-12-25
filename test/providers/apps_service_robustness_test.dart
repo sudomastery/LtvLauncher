@@ -139,6 +139,22 @@ void main() {
     expect(packagesIn(service, 'TV Apps').first, 'b');
   });
 
+  test('starting an app rebuilds the home screen only when the order on it changes', () async {
+    final service = await start([_app('a'), _app('b')]);
+    var notified = 0;
+    service.addListener(() => notified++);
+
+    await service.launchApp(service.getApp('b')!);
+    expect(notified, 0, reason: 'nothing is sorted by last use');
+
+    await service.setCategorySort(section(service, 'TV Apps'), CategorySort.lastUsed);
+    notified = 0;
+    await service.launchApp(service.getApp('a')!);
+    expect(notified, 1, reason: 'a moved to the front');
+    await service.launchApp(service.getApp('a')!);
+    expect(notified, 1, reason: 'a was in front already');
+  });
+
   test('Optimize mode opens the app even when the TV never answers', () async {
     final service = await start([_app('a')]);
     final app = service.getApp('a')!;

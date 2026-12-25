@@ -798,13 +798,18 @@ class AppsService extends ChangeNotifier {
         : _fLauncherChannel.launchActivityFromAction(app.action!);
 
     app.lastLaunchedAt = DateTime.now();
+    // Only a section sorted by last use can look different now. Rebuilding the home screen for nothing
+    // would compete with the app that is opening.
+    var orderChanged = false;
     for (final categoryId in app.categoryOrders.keys) {
       final category = _categoriesById[categoryId];
       if (category != null && category.sort == CategorySort.lastUsed) {
+        final before = List<App>.of(category.applications);
         sortCategory(category);
+        orderChanged = orderChanged || !listEquals(before, category.applications);
       }
     }
-    notifyListeners();
+    if (orderChanged) notifyListeners();
 
     await Future.wait([
       launched,

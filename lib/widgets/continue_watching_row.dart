@@ -5,6 +5,7 @@ import 'package:flauncher/providers/watch_next_service.dart';
 import 'package:flauncher/actions.dart';
 import 'package:flauncher/widgets/app_card_keys.dart';
 import 'package:flauncher/widgets/focus_keyboard_listener.dart';
+import 'package:flauncher/widgets/pulsing_outline.dart';
 import 'package:flauncher/widgets/watch_next_info_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -187,15 +188,10 @@ class WatchNextCard extends StatefulWidget {
   State<WatchNextCard> createState() => _WatchNextCardState();
 }
 
-class _WatchNextCardState extends State<WatchNextCard> with TickerProviderStateMixin {
+class _WatchNextCardState extends State<WatchNextCard> with SingleTickerProviderStateMixin {
   late final FocusNode _focusNode;
   bool _clicked = false;
   Uint8List? _appIconBytes;
-  late final AnimationController _animation = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1200),
-  );
-
   double _bumpDirection = 0;
   late final AnimationController _bumpController = AnimationController(
     vsync: this,
@@ -257,7 +253,6 @@ class _WatchNextCardState extends State<WatchNextCard> with TickerProviderStateM
     FocusManager.instance.removeHighlightModeListener(_focusHighlightModeChanged);
     _focusNode.removeListener(_onFocusChange);
     _focusNode.dispose();
-    _animation.dispose();
     _bumpController.dispose();
     super.dispose();
   }
@@ -395,9 +390,8 @@ class _WatchNextCardState extends State<WatchNextCard> with TickerProviderStateM
     Widget? highlightWidget;
     if (shouldHighlight && !hideHighlightOutlineOnHomescreen) {
       if (themes == 'premium') {
-        _animation.stop();
+        // No outline: the card only grows.
       } else if (themes == 'classic') {
-        _animation.stop();
         highlightWidget = IgnorePointer(
           child: Container(
             decoration: BoxDecoration(
@@ -407,7 +401,6 @@ class _WatchNextCardState extends State<WatchNextCard> with TickerProviderStateM
           ),
         );
       } else if (themes == 'minimal') {
-        _animation.stop();
         highlightWidget = IgnorePointer(
           child: Container(
             decoration: BoxDecoration(
@@ -417,7 +410,6 @@ class _WatchNextCardState extends State<WatchNextCard> with TickerProviderStateM
           ),
         );
       } else if (themes == 'glow') {
-        _animation.stop();
         highlightWidget = IgnorePointer(
           child: Container(
             decoration: BoxDecoration(
@@ -426,71 +418,14 @@ class _WatchNextCardState extends State<WatchNextCard> with TickerProviderStateM
             ),
           ),
         );
-      } else if (appHighlightAnimationEnabled) {
-        if (!_animation.isAnimating) {
-          _animation.repeat(reverse: true);
-        }
-        highlightWidget = AnimatedBuilder(
-          animation: _animation,
-          builder: (context, child) {
-            final opacity = 0.4 + (_animation.value * 0.6);
-            return IgnorePointer(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Container(
-                    decoration: BoxDecoration(
-                      borderRadius: borderRadius,
-                      border: Border.all(
-                        color: accentColor.withOpacity(opacity),
-                        width: 2,
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(2),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        borderRadius: innerBorderRadius,
-                        border: Border.all(
-                          color: Colors.black.withOpacity(opacity),
-                          width: 2,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        );
       } else {
-        _animation.stop();
-        highlightWidget = IgnorePointer(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Container(
-                decoration: BoxDecoration(
-                  borderRadius: borderRadius,
-                  border: Border.all(color: accentColor, width: 2),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(2),
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: innerBorderRadius,
-                    border: Border.all(color: Colors.black, width: 2),
-                  ),
-                ),
-              ),
-            ],
-          ),
+        highlightWidget = PulsingOutline(
+          borderRadius: borderRadius,
+          innerBorderRadius: innerBorderRadius,
+          accentColor: accentColor,
+          animate: appHighlightAnimationEnabled,
         );
       }
-    } else {
-      _animation.stop();
     }
 
     // Progress percentage

@@ -639,6 +639,24 @@ void main() {
     expect(find.byType(Image), findsOneWidget);
   });
 
+  testWidgets("The wallpaper is not rebuilt when something about the apps changes", (tester) async {
+    final appsService = mkAppService();
+    final favorites = fakeCategory(name: "Favorites", order: 0, type: CategoryType.row);
+    favorites.applications.add(fakeApp(packageName: "me.efesser.fav", name: "Fav", version: "1.0.0"));
+    when(appsService.launcherSections).thenReturn([favorites]);
+    await _pumpWidgetWithProviders(tester, mkWallpaperService(), appsService, mkSettingsService(showcase: true));
+    final wallpaper = tester.widget(find.byKey(const Key("background_0")));
+    final row = tester.widget(find.byType(CategoryRow));
+
+    for (final listener in verify((appsService as MockAppsService).addListener(captureAny)).captured) {
+      (listener as void Function())();
+    }
+    await tester.pump();
+
+    expect(identical(tester.widget(find.byType(CategoryRow)), row), isFalse, reason: "the apps do follow the change");
+    expect(identical(tester.widget(find.byKey(const Key("background_0"))), wallpaper), isTrue);
+  });
+
   testWidgets("Showcase: Down opens all apps and Back returns to the showcase", (tester) async {
     final appsService = mkAppService();
     final favorites = fakeCategory(name: "Favorites", order: 0, type: CategoryType.row);
