@@ -145,7 +145,7 @@ class ContinueWatchingRow extends StatelessWidget {
                           program: program,
                           appsService: appsService,
                           watchNextService: watchNextService,
-                          handleUpNavigationToSettings: isFirstSection,
+                          isInTopRow: isFirstSection,
                           isFirstInRow: index == 0,
                           isLastInRow: index == programs.length - 1,
                           autofocus: index == 0,
@@ -167,7 +167,7 @@ class WatchNextCard extends StatefulWidget {
   final WatchNextProgram program;
   final AppsService appsService;
   final WatchNextService watchNextService;
-  final bool handleUpNavigationToSettings;
+  final bool isInTopRow;
   final bool isFirstInRow;
   final bool isLastInRow;
   final bool autofocus;
@@ -177,7 +177,7 @@ class WatchNextCard extends StatefulWidget {
     required this.program,
     required this.appsService,
     required this.watchNextService,
-    this.handleUpNavigationToSettings = true,
+    this.isInTopRow = true,
     this.isFirstInRow = false,
     this.isLastInRow = false,
     this.autofocus = false,
@@ -510,8 +510,8 @@ class _WatchNextCardState extends State<WatchNextCard> with TickerProviderStateM
             _bumpController.forward(from: 0.0);
           }
           return KeyEventResult.handled;
-        } else if (key == LogicalKeyboardKey.arrowUp && widget.handleUpNavigationToSettings) {
-          Actions.invoke(context, const MoveFocusToSettingsIntent());
+        } else if (key == LogicalKeyboardKey.arrowUp && widget.isInTopRow) {
+          Actions.invoke(context, const UpFromTopRowIntent());
           return KeyEventResult.handled;
         } else if (AppCardKeys.validationKeys.contains(key)) {
           _onPressed();

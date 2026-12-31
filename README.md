@@ -26,7 +26,7 @@ Screenshots use wallpapers generated for this README.
 
 | | LTvLauncher (original) | LTvLauncher Enhanced |
 |---|---|---|
-| **Home screen** | Rows and grids of apps fill the screen; the wallpaper is mostly hidden | **Showcase layout**: the wallpaper fills the screen with one row of favorites along the bottom. Down opens all apps, Back returns |
+| **Home screen** | Rows and grids of apps fill the screen; the wallpaper is mostly hidden | **Showcase layout**: the wallpaper fills the screen with one row of favorites along the bottom. Down opens all apps; Back, or Up from the top row, returns |
 | **Wallpaper** | One picture, or one day and one night picture; plain black until you set one | **Slideshow** from a folder of your pictures with a crossfade and a choice of interval (1 minute to 24 hours), and **built-in wallpapers** so a fresh install is never black |
 | **Wallpaper memory** | Picture decoded at its full size | Decoded at the **screen width**, so a 4K picture costs no more than a 720p one |
 | **Wallpaper timers** | n/a | Slideshow **pauses while another app is in front** (no timer, no decoding) |
@@ -54,7 +54,7 @@ A new install does not fill the home screen with every app on the TV. It opens a
 ## Revamped UI
 
 ### Showcase home screen
-The wallpaper fills the screen and your favorite apps sit in a single row along the bottom. The only other things on screen are the settings icons, the HDMI shortcuts and the clock. Press **Down** to open the full apps view (all categories) and **Back** to return. The wallpaper overlay is lighter in showcase mode, so the picture stays bright and only the bottom edge is darkened behind the apps. Prefer the classic layout? It is one switch away in Settings, Interface, Miscellaneous.
+The wallpaper fills the screen and your favorite apps sit in a single row along the bottom. The only other things on screen are the settings icons, the HDMI shortcuts and the clock. Press **Down** to open the full apps view (all categories), and **Back**, or **Up** from its top row, to return. The wallpaper overlay is lighter in showcase mode, so the picture stays bright and only the bottom edge is darkened behind the apps. Prefer the classic layout? It is one switch away in Settings, Interface, Miscellaneous.
 
 <p align="center">
   <img src="docs/enhanced/focus.jpg" alt="A focused app card with a soft glow" width="420">

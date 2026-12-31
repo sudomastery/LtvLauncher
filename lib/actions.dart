@@ -69,6 +69,11 @@ class MoveFocusToSettingsIntent extends Intent {
   const MoveFocusToSettingsIntent();
 }
 
+/// Up was pressed on a card in the top row of the home screen.
+class UpFromTopRowIntent extends Intent {
+  const UpFromTopRowIntent();
+}
+
 class BackIntent extends Intent {
   const BackIntent();
 }

@@ -43,7 +43,7 @@ class AppCard extends StatefulWidget
   final VoidCallback onMoveEnd;
   final VoidCallback? onMoveCancel;
   final int index;
-  final bool handleUpNavigationToSettings;
+  final bool isInTopRow;
   final bool isFirstInRow;
   final bool isLastInRow;
 
@@ -56,7 +56,7 @@ class AppCard extends StatefulWidget
     required this.onMoveEnd,
     this.onMoveCancel,
     this.index = 0,
-    this.handleUpNavigationToSettings = false,
+    this.isInTopRow = false,
     this.isFirstInRow = false,
     this.isLastInRow = false,
   });
@@ -775,8 +775,8 @@ class _AppCardState extends State<AppCard> with TickerProviderStateMixin {
         });
       }
       return KeyEventResult.handled;
-    } else if (key == LogicalKeyboardKey.arrowUp && widget.handleUpNavigationToSettings) {
-      Actions.invoke(context, const MoveFocusToSettingsIntent());
+    } else if (key == LogicalKeyboardKey.arrowUp && widget.isInTopRow) {
+      Actions.invoke(context, const UpFromTopRowIntent());
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;

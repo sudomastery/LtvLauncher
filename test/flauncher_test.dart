@@ -16,6 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import 'dart:io';
 import 'package:flauncher/database.dart';
 import 'package:flauncher/flauncher.dart';
 import 'package:flauncher/flauncher_channel.dart';
@@ -881,6 +882,97 @@ void main() {
     context.read<LauncherState>().handleBackNavigation(context);
     await tester.pumpAndSettle();
     expect(isAppCardFocused(tester, "me.efesser.fav"), isTrue);
+  });
+
+  testWidgets("Showcase: Up from the top row closes all apps, and Up again reaches the settings icon", (tester) async {
+    await openAllAppsFromShowcase(tester);
+    final state = tester.element(find.byType(FLauncher)).read<LauncherState>();
+
+    // From the second row, Up only moves to the top row.
+    getFocusNodeForApp(tester, "me.efesser.other")!.requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(state.allAppsOpen, isTrue);
+    expect(isAppCardFocused(tester, "me.efesser.fav"), isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(state.allAppsOpen, isFalse);
+    expect(find.byType(AppsGrid), findsNothing);
+    expect(isAppCardFocused(tester, "me.efesser.fav"), isTrue);
+    expect(isSettingsIconFocused(tester), isFalse);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(isSettingsIconFocused(tester), isTrue);
+  });
+
+  testWidgets("Showcase: holding Up stops at the top row, and at the home row after closing all apps", (tester) async {
+    await openAllAppsFromShowcase(tester);
+    final state = tester.element(find.byType(FLauncher)).read<LauncherState>();
+
+    // A card ignores repeats that follow within 90 ms of real time.
+    Future<void> holdUp() async {
+      for (var i = 0; i < 4; i++) {
+        sleep(const Duration(milliseconds: 100));
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+      }
+    }
+
+    // Held from the second row: scrolls to the top row and stays there.
+    getFocusNodeForApp(tester, "me.efesser.other")!.requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    await holdUp();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
+    expect(state.allAppsOpen, isTrue);
+    expect(isAppCardFocused(tester, "me.efesser.fav"), isTrue);
+
+    // A new press closes the view; holding it goes no further than the home row.
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    await holdUp();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowUp);
+    expect(state.allAppsOpen, isFalse);
+    expect(isAppCardFocused(tester, "me.efesser.fav"), isTrue);
+    expect(isSettingsIconFocused(tester), isFalse);
+  });
+
+  testWidgets("Showcase: Up goes to the settings icon when Favorites was emptied in the all apps view", (tester) async {
+    final appsService = mkAppService();
+    final favorites = fakeCategory(name: "Favorites", order: 0, type: CategoryType.row);
+    final applications = fakeCategory(name: "Applications", order: 1);
+    applications.applications.add(fakeApp(packageName: "me.efesser.other", name: "Other", version: "1.0.0"));
+    when(appsService.launcherSections).thenReturn([applications, favorites]);
+    await _pumpWidgetWithProviders(tester, mkWallpaperService(), appsService, mkSettingsService(showcase: true));
+    tester.element(find.byType(FLauncher)).read<LauncherState>().setAllAppsOpen(true);
+    await tester.pumpAndSettle();
+    getFocusNodeForApp(tester, "me.efesser.other")!.requestFocus();
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+
+    expect(isSettingsIconFocused(tester), isTrue);
+  });
+
+  testWidgets("Moving an app up in the top row does not close all apps", (tester) async {
+    await openAllAppsFromShowcase(tester);
+    final state = tester.element(find.byType(FLauncher)).read<LauncherState>();
+    await tester.longPress(find.byKey(Key("me.efesser.fav")));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("Reorder"));
+    await tester.pumpAndSettle();
+    expect(state.reorderInProgress, isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+
+    expect(state.allAppsOpen, isTrue);
+    expect(state.reorderInProgress, isTrue);
   });
 
   testWidgets("All apps builds only the cards near the screen, and the remote still reaches the last one", (tester) async {

@@ -194,6 +194,7 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
   /// the controls back, so nothing is moved, opened or launched while it is invisible.
   KeyEventResult _onEarlyKey(KeyEvent event) {
     if (!mounted) return KeyEventResult.ignored;
+    _keyHeld = event is KeyRepeatEvent;
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
     if (!context.read<SettingsService>().minimalistMode) return KeyEventResult.ignored;
     if (!_nothingOnTop) return KeyEventResult.ignored;
@@ -210,9 +211,28 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     return KeyEventResult.ignored;
   }
 
+  /// True while the key being handled is a repeat of a held button, not a new press.
+  bool _keyHeld = false;
+
+  /// Up on the top row of apps: the full apps view closes, like with Back; anywhere else the focus goes to
+  /// the settings icons. With the showcase home screen only a new press counts, so holding Up to scroll
+  /// stops at the top of the list and does not run on through the home screen into the settings icons.
+  void _onUpFromTopRow() {
+    final hasShowcase = _settings.showcaseLayout && _findShowcaseFavorites(context.read<AppsService>()) != null;
+    if (hasShowcase && _keyHeld) return;
+    if (hasShowcase && _launcherState.allAppsOpen) {
+      _launcherState.setAllAppsOpen(false);
+    } else {
+      _appBarKey.currentState?.focusSettings();
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Actions(
     actions: <Type, Action<Intent>>{
+      UpFromTopRowIntent: CallbackAction<UpFromTopRowIntent>(
+        onInvoke: (_) => _onUpFromTopRow(),
+      ),
       MoveFocusToSettingsIntent: CallbackAction<MoveFocusToSettingsIntent>(
         onInvoke: (_) => _appBarKey.currentState?.focusSettings(),
       ),
@@ -305,6 +325,11 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
     final enabled = context.select<SettingsService, bool>((settings) => settings.showcaseLayout);
     final allAppsOpen = context.select<LauncherState, bool>((state) => state.allAppsOpen);
     if (!enabled || allAppsOpen) return null;
+    return _findShowcaseFavorites(appsService);
+  }
+
+  /// The Favorites section, if it has apps to show.
+  static Category? _findShowcaseFavorites(AppsService appsService) {
     for (final section in appsService.launcherSections) {
       if (section is Category && section.name.toLowerCase() == 'favorites' && section.applications.isNotEmpty) {
         return section;
@@ -316,7 +341,8 @@ class _FLauncherState extends State<FLauncher> with WidgetsBindingObserver {
   bool _showcaseActive(BuildContext context) =>
       _showcaseFavorites(context, context.watch<AppsService>()) != null;
 
-  /// Wallpaper on show, one row of favorites along the bottom. Down opens the full apps view, Back returns.
+  /// Wallpaper on show, one row of favorites along the bottom. Down opens the full apps view; Back, or Up
+  /// from its top row, returns.
   Widget _showcase(BuildContext context, Category favorites) {
     return Focus(
       canRequestFocus: false,
